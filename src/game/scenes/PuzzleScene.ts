@@ -7,6 +7,8 @@ import { parseLevel } from '../level/parseLevel';
 import type { Level, LevelIndex } from '../level/types';
 import { PuzzleState } from '../puzzle/PuzzleState';
 import type { BookingState, CancelledBooking } from '../puzzle/PuzzleState';
+import { generateDailyPuzzle, isDateKey } from '../daily';
+import { Progress } from '../progress';
 import { createButton } from '../ui/createButton';
 
 const FONT = 'Inter, Segoe UI, sans-serif';
@@ -86,6 +88,8 @@ export function levelFile(levelId: string): string {
 /** Основной экран уровня: шахматка, ходы, деньги, лояльность и звёзды. */
 export class PuzzleScene extends Phaser.Scene {
   private levelId = 'l01';
+  private dailyDate: string | null = null;
+  private progress: Progress = Progress.load();
   private state!: PuzzleState;
   private index: LevelIndex | null = null;
 
@@ -114,8 +118,9 @@ export class PuzzleScene extends Phaser.Scene {
     super('Puzzle');
   }
 
-  init(data: { levelId?: string }): void {
+  init(data: { levelId?: string; dailyDate?: string }): void {
     this.levelId = data.levelId ?? 'l01';
+    this.dailyDate = data.dailyDate ?? null;
   }
 
   preload(): void {
@@ -125,7 +130,10 @@ export class PuzzleScene extends Phaser.Scene {
       color: UI_COLORS.ink,
     }).setOrigin(0.5);
     const base = import.meta.env.BASE_URL;
-    this.load.json(`level:${this.levelId}`, `${base}levels/${levelFile(this.levelId)}`);
+    // Ежедневный пазл генерируется в памяти, файл уровня не нужен.
+    if (!this.dailyDate) {
+      this.load.json(`level:${this.levelId}`, `${base}levels/${levelFile(this.levelId)}`);
+    }
     this.load.json('level-index', `${base}levels/index.json`);
   }
 
@@ -135,10 +143,16 @@ export class PuzzleScene extends Phaser.Scene {
 
     const index = this.cache.json.get('level-index') as LevelIndex | undefined;
     this.index = index && Array.isArray(index.levels) ? index : null;
+    this.progress = Progress.load();
 
     let level: Level;
     try {
-      level = parseLevel(this.cache.json.get(`level:${this.levelId}`), levelFile(this.levelId));
+      if (this.dailyDate) {
+        if (!isDateKey(this.dailyDate)) throw new Error('Некорректная дата ежедневного пазла');
+        level = parseLevel(generateDailyPuzzle(this.dailyDate).level, 'Пазл дня');
+      } else {
+        level = parseLevel(this.cache.json.get(`level:${this.levelId}`), levelFile(this.levelId));
+      }
     } catch (error: unknown) {
       this.showLevelError(error);
       return;
@@ -227,7 +241,9 @@ export class PuzzleScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: UI_COLORS.ink,
     }));
-    layer.add(this.add.text(20, 40, `Уровень ${level.number} · ${level.subtitle}`, {
+    layer.add(this.add.text(20, 40, level.number === 0
+      ? `Пазл дня · ${level.subtitle}`
+      : `Уровень ${level.number} · ${level.subtitle}`, {
       fontFamily: FONT,
       fontSize: '12px',
       color: UI_COLORS.inkMuted,
@@ -1486,6 +1502,12 @@ export class PuzzleScene extends Phaser.Scene {
     this.toast = null;
 
     const rating = this.state.rating;
+    // Прогресс пишем только после победы: звёзды и разблокировка следующего уровня.
+    if (this.dailyDate) {
+      this.progress.recordDaily(this.dailyDate, rating.stars);
+    } else {
+      this.progress.recordWin(this.state.level.id, rating.stars);
+    }
     const overlay = this.add.container(0, 0).setDepth(3000);
     const blocker = this.add.zone(0, 0, GAME_WIDTH, GAME_HEIGHT)
       .setOrigin(0)
@@ -1514,7 +1536,9 @@ export class PuzzleScene extends Phaser.Scene {
       color: BRAND.pink,
     }).setOrigin(0.5, 0).setShadow(0, 0, BRAND.pink, 18, false, true));
     overlay.add(this.add.text(GAME_WIDTH / 2, panelY + 76,
-      `${this.state.level.number}. ${this.state.level.title}`, {
+      this.state.level.number === 0
+        ? `Пазл дня · ${this.state.level.subtitle}`
+        : `${this.state.level.number}. ${this.state.level.title}`, {
         fontFamily: FONT,
         fontSize: '18px',
         color: UI_COLORS.ink,

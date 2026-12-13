@@ -21,6 +21,8 @@ npm run dev       # локальная разработка, http://localhost:51
 npm run build     # typecheck + прод-сборка в dist/
 npm run preview   # посмотреть собранное в dist/
 npm run typecheck # только проверка типов
+npm run test      # vitest: уровни, формулы, прогресс, ежедневный пазл
+npm run check:levels # эталонные решения 12 уровней без браузера
 ```
 
 Если под PowerShell `npm` блокируется политикой выполнения — запускай `npm.cmd run ...`.
@@ -52,10 +54,13 @@ git push origin demo   # → GitHub Actions «deploy»: сборка → зал�
 | `src/game/scenes/` | сцены Phaser: `Boot`, `Title`, `LevelSelect`, `Puzzle` |
 | `src/game/level/` | модель уровня, кровати и валидатор JSON (`parseLevel.ts`) |
 | `src/game/puzzle/` | чистая логика: ходы, сплит/склейка, предоплаты, выручка, лояльность, звёзды |
+| `src/game/progress.ts` | прогресс в `localStorage`: звёзды, разблокировка, сброс |
+| `src/game/daily.ts` | ежедневный пазл: детерминированная генерация от даты |
 | `src/game/ui/` | общие UI-элементы (кнопка) |
 | `src/game/format.ts` | форматирование денег и ночей для HUD |
-| `public/levels/` | JSON уровней: `level-01..05.json` + манифест `index.json` |
-| `tools/` | проверки без ручного клика: `level-check.ts`, `browser-check.mjs`, `play-check.mjs` |
+| `public/levels/` | JSON уровней: `level-01..12.json` + манифест `index.json` |
+| `tests/` | vitest: уровни, формулы, прогресс, ежедневный пазл |
+| `tools/` | проверки без ручного клика: `level-check.ts`, `browser-check.mjs`, `play-check.mjs`, `reference-plans.ts` |
 | `assets/brand/` | логотипы и иконка, эталонные PNG + черновые SVG |
 | `docs/context/sections/` | roadmap, status, decisions, brand, game-rules |
 | `deploy/` | `docker-compose.yml` и `nginx.conf` демо-стенда, копируются на сервер |

@@ -46,7 +46,7 @@ export class TitleScene extends Phaser.Scene {
     });
 
     this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 300, '5 уровней · 8 комнат · 14 ночей', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 300, '12 уровней · 8 комнат · 14 ночей', {
         fontFamily: 'Inter, Segoe UI, sans-serif',
         fontSize: '16px',
         color: UI_COLORS.inkMuted,

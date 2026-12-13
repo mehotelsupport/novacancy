@@ -13,11 +13,18 @@ const PROFILE = `${process.env.TEMP}\\nv-cdp-profile`;
 const SHOTS = fileURLToPath(new URL('../docs/context/screens/', import.meta.url));
 
 const defaults = [
-  ['http://localhost:4173/?level=l01', 'f2-l01.png'],
-  ['http://localhost:4173/?level=l02', 'f2-l02.png'],
-  ['http://localhost:4173/?level=l03', 'f2-l03.png'],
-  ['http://localhost:4173/?level=l04', 'f2-l04.png'],
-  ['http://localhost:4173/?level=l05', 'f2-l05.png'],
+  ['http://localhost:4173/?level=l01', 'f3-l01.png'],
+  ['http://localhost:4173/?level=l02', 'f3-l02.png'],
+  ['http://localhost:4173/?level=l03', 'f3-l03.png'],
+  ['http://localhost:4173/?level=l04', 'f3-l04.png'],
+  ['http://localhost:4173/?level=l05', 'f3-l05.png'],
+  ['http://localhost:4173/?level=l06', 'f3-l06.png'],
+  ['http://localhost:4173/?level=l07', 'f3-l07.png'],
+  ['http://localhost:4173/?level=l08', 'f3-l08.png'],
+  ['http://localhost:4173/?level=l09', 'f3-l09.png'],
+  ['http://localhost:4173/?level=l10', 'f3-l10.png'],
+  ['http://localhost:4173/?level=l11', 'f3-l11.png'],
+  ['http://localhost:4173/?level=l12', 'f3-l12.png'],
 ];
 
 const targets = process.argv.length > 2

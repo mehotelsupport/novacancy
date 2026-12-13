@@ -67,6 +67,7 @@ export interface LevelIndexEntry {
   id: string;
   number: number;
   title: string;
+  subtitle: string;
   rule: string;
 }
 

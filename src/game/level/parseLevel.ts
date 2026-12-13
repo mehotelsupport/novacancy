@@ -313,8 +313,9 @@ function parseLevelUnsafe(raw: unknown): Level {
   const root = objectAt(raw, 'корень');
   const id = stringAt(root.id, 'id');
   const number = root.number === undefined ? 1 : integerAt(root.number, 'number');
-  if (number < 1) {
-    fail('number — требуется целое не меньше 1');
+  // 0 — ежедневный пазл вне лестницы уровней; обычные уровни начинаются с 1.
+  if (number < 0) {
+    fail('number — требуется целое не меньше 0');
   }
   const title = stringAt(root.title, 'title');
   const subtitle = root.subtitle === undefined ? '' : stringAt(root.subtitle, 'subtitle', false);

@@ -104,6 +104,17 @@ async function evalScene(body) {
   return evalPage(`(() => { const s = window.__NV_GAME__.scene.getScene('Puzzle'); return (${body}); })()`);
 }
 
+async function evalSelect(body) {
+  return evalPage(`(() => { const s = window.__NV_GAME__.scene.getScene('LevelSelect'); return (${body}); })()`);
+}
+
+function localDateKey() {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 async function waitFor(expression, label, timeout = 12000) {
   const started = Date.now();
   while (Date.now() - started < timeout) {
@@ -118,6 +129,9 @@ async function waitFor(expression, label, timeout = 12000) {
 }
 
 async function click(x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new Error(`click: координаты не числа: x=${String(x)}, y=${String(y)}`);
+  }
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
@@ -145,6 +159,8 @@ async function state() {
     const r = st.rating;
     return {
       rating: r,
+      levelId: st.level.id,
+      levelNumber: st.level.number,
       used: st.usedActions,
       cancelled: st.cancelled.length,
       prepaymentsLeft: st.prepaymentsLeft,
@@ -229,9 +245,14 @@ function check(name, condition, detail = '') {
   }
 }
 
-// ── L02: кровать блокирует перенос ───────────────────────────────────────
-console.log('\nL02 «Две кровати»');
-await openLevel('l02');
+// Чистый профиль: прогресс не должен протекать между прогонами проверки.
+await send('Page.navigate', { url: `${BASE}/` });
+await sleep(900);
+await evalPage('localStorage.clear()');
+
+// ── L04: кровать блокирует перенос ───────────────────────────────────────
+console.log('\nL04 «Две кровати»');
+await openLevel('l04');
 let st = await state();
 check('старт: 4 пересечения', st.conflicts === 4, `конфликтов ${st.conflicts}`);
 check('старт: выручка ниже цели', st.rating.revenue === 299100, `${st.rating.revenue}`);
@@ -242,7 +263,7 @@ await clickRoom(1);
 st = await state();
 check('перенос в 102 заблокирован кроватью', st.used === 0 && st.selected === 'b01', `действий ${st.used}`);
 check('тост объясняет кровать', (st.toast ?? '').includes('Кровать'), st.toast ?? 'нет тоста');
-await shot('f2-l02-bed.png');
+await shot('f3-l04-bed.png');
 await clickRoom(0);
 st = await state();
 check('Ким переехал в 101', st.used === 1 && st.bookings.find((b) => b.id === 'b01')?.room === '101');
@@ -267,14 +288,14 @@ check('уровень пройден', st.victory === true && st.rating.complete
 check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('выручка 316 100', st.rating.revenue === 316100, `${st.rating.revenue}`);
 check('лояльность 100', st.rating.loyalty === 100, `${st.rating.loyalty}`);
-await shot('f2-l02-win.png');
+await shot('f3-l04-win.png');
 await clickLayerButton('victoryButtons', 'Дальше');
 await sleep(700);
-check('кнопка «Дальше» открывает уровень 3', await evalScene(`s['state'].level.id`) === 'l03');
+check('кнопка «Дальше» открывает уровень 5', await evalScene(`s['state'].level.id`) === 'l05');
 
-// ── L05: предоплата снимает риск, затем все правила ──────────────────────
-console.log('\nL05 «Предоплата»');
-await openLevel('l05');
+// ── L10: предоплата снимает риск, затем все правила ─────────────────────
+console.log('\nL10 «Предоплата»');
+await openLevel('l10');
 st = await state();
 check('риск отмены виден', st.risk && st.risk.actionsLeft === 4, JSON.stringify(st.risk));
 check('цель «бронь сохранена» ждёт предоплату', st.goals.find((g) => g.title === 'Бронь сохранена')?.done === false);
@@ -302,11 +323,11 @@ check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('выручка 325 700', st.rating.revenue === 325700, `${st.rating.revenue}`);
 check('лояльность 95', st.rating.loyalty === 95, `${st.rating.loyalty}`);
 check('отмен нет', st.cancelled === 0);
-await shot('f2-l05-win.png');
+await shot('f3-l10-win.png');
 
-// ── L04: сплит, склейка, стык ───────────────────────────────────────────
-console.log('\nL04 «Переезд»');
-await openLevel('l04');
+// ── L08: сплит, склейка, стык ───────────────────────────────────────────
+console.log('\nL08 «Переезд»');
+await openLevel('l08');
 st = await state();
 check('старт: 4 пересечения', st.conflicts === 4, `${st.conflicts}`);
 await clickBar('b04');
@@ -321,7 +342,7 @@ st = await state();
 const second = st.bookings.find((b) => b.id === 'b04#2');
 check('вторая часть в 202', second?.room === '202' && second?.from === 7, JSON.stringify(second));
 check('сплит стоил действие', st.used === 1, `${st.used}`);
-await shot('f2-l04-split.png');
+await shot('f3-l08-split.png');
 await clickBar('b06');
 await clickRoom(3);
 st = await state();
@@ -346,7 +367,7 @@ check('склейка стоила действие', st.used === 5, `${st.used}
 check('уровень пройден', st.victory === true);
 check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('лояльность 90', st.rating.loyalty === 90, `${st.rating.loyalty}`);
-await shot('f2-l04-win.png');
+await shot('f3-l08-win.png');
 
 // ── L01: старый уровень не сломан ───────────────────────────────────────
 console.log('\nL01 «Полный дом»');
@@ -361,11 +382,78 @@ st = await state();
 check('уровень пройден за 4 действия', st.victory === true && st.used === 4, `used ${st.used}`);
 check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('выручка 378 200', st.rating.revenue === 378200, `${st.rating.revenue}`);
-await shot('f2-l01-win.png');
+await shot('f3-l01-win.png');
 
-// ── L05: без предоплаты бронь отменяется детерминированно ───────────────
-console.log('\nL05 «Отмена без предоплаты»');
-await openLevel('l05');
+// ── Ф3: прогресс, звёзды, замки, пазл дня ───────────────────────────────
+console.log('\nПрогресс и ежедневный пазл');
+const storedRaw = await evalPage('localStorage.getItem("nv.progress.v1")');
+const stored = storedRaw ? JSON.parse(storedRaw) : null;
+check('после победы звёзды l01 записаны в localStorage', stored?.stars?.l01 === 3, storedRaw ?? 'записи нет');
+
+await send('Page.navigate', { url: `${BASE}/` });
+await sleep(900);
+await waitFor("window.__NV_GAME__ && window.__NV_GAME__.scene.isActive('Title')", 'титульный экран после перезагрузки');
+await click(640, 650);
+await waitFor("window.__NV_GAME__.scene.isActive('LevelSelect')", 'выбор уровня после перезагрузки');
+await sleep(700);
+await shot('f3-levels.png');
+
+let cards = await evalSelect('s.cardCenters');
+console.log(`  карточки: ${JSON.stringify(cards)}`);
+check('12 карточек уровней', Array.isArray(cards) && cards.length === 12, `${cards?.length}`);
+const card01 = cards.find((card) => card.id === 'l01');
+check('звёзды l01 пережили перезагрузку', card01?.stars === 3, JSON.stringify(card01));
+check('следующий уровень разблокирован', cards.find((card) => card.id === 'l02')?.locked === false);
+check('замок на неразблокированном', cards.find((card) => card.id === 'l03')?.locked === true);
+const lockedCard = cards.find((card) => card.id === 'l03');
+if (lockedCard) await click(lockedCard.x, lockedCard.y);
+await sleep(500);
+check('замок не пускает в уровень', await evalPage("window.__NV_GAME__.scene.isActive('LevelSelect')"));
+
+const dailyCenter = await evalSelect('s.dailyCenter');
+await click(dailyCenter.x, dailyCenter.y);
+await waitFor(
+  "window.__NV_GAME__.scene.isActive('Puzzle') && window.__NV_GAME__.scene.getScene('Puzzle')['state']",
+  'пазл дня',
+);
+await sleep(500);
+st = await state();
+check('пазл дня открывается из карточки', st.levelId === `daily-${localDateKey()}`, st.levelId);
+check('пазл дня начинается с конфликтов', st.conflicts > 0, `${st.conflicts}`);
+check('в пазле дня есть риск отмены', st.risk !== null, JSON.stringify(st.risk));
+await shot('f3-daily.png');
+
+async function clickReset() {
+  const position = await evalSelect(`(() => {
+    const label = s.children.list.find((o) => o.type === 'Text'
+      && (o.text === 'Сбросить прогресс' || o.text === 'Точно? Нажмите ещё раз'));
+    return label ? { x: label.x - label.width / 2, y: label.y + label.height / 2 } : null;
+  })()`);
+  if (!position) throw new Error('Нет кнопки сброса прогресса');
+  await click(position.x, position.y);
+}
+
+// Возврат к уровням из пазла дня и сброс прогресса.
+await clickLayerButton('hudLayer', 'Уровни');
+await waitFor("window.__NV_GAME__.scene.isActive('LevelSelect')", 'уровни после пазла дня');
+await sleep(500);
+await clickReset();
+await sleep(300);
+check('сброс просит подтверждение', await evalSelect(
+  `s.children.list.some((o) => o.type === 'Text' && o.text === 'Точно? Нажмите ещё раз')`,
+));
+await clickReset();
+await sleep(900);
+check('прогресс сброшен в localStorage', await evalPage('localStorage.getItem("nv.progress.v1")') === null);
+await waitFor("window.__NV_GAME__.scene.isActive('LevelSelect')", 'уровни после сброса');
+cards = await evalSelect('s.cardCenters');
+check('после сброса l01 открыт, l02 закрыт', cards.find((card) => card.id === 'l01')?.locked === false
+  && cards.find((card) => card.id === 'l02')?.locked === true);
+await shot('f3-reset.png');
+
+// ── L10: без предоплаты бронь отменяется детерминированно ───────────────
+console.log('\nL10 «Отмена без предоплаты»');
+await openLevel('l10');
 for (const [booking, room] of [['b01', 0], ['b05', 2], ['b12', 6], ['b07', 3]]) {
   await clickBar(booking);
   await clickRoom(room);
@@ -376,9 +464,9 @@ check('лояльность упала до 80', st.rating.loyalty === 80, `${st
 check('цель «бронь сохранена» провалена', st.goals.find((g) => g.title === 'Бронь сохранена')?.done === false);
 check('тост объясняет отмену', (st.toast ?? '').includes('отменена'), st.toast ?? '');
 check('уровень не засчитан', st.victory === false && st.rating.completed === false);
-await shot('f2-l05-cancel.png');
+await shot('f3-l10-cancel.png');
 
-// ── титул → выбор уровня ────────────────────────────────────────────────
+// ── титул → выбор уровня → карточка ────────────────────────────────────
 console.log('\nВыбор уровня');
 await send('Page.navigate', { url: `${BASE}/` });
 await sleep(900);
@@ -386,9 +474,11 @@ await waitFor("window.__NV_GAME__ && window.__NV_GAME__.scene.isActive('Title')"
 await click(640, 650);
 await waitFor("window.__NV_GAME__.scene.isActive('LevelSelect')", 'экран выбора уровня');
 await sleep(700);
-await shot('f2-levels.png');
 check('экран выбора уровня открылся', await evalPage("window.__NV_GAME__.scene.isActive('LevelSelect')"));
-await click(268, 230);
+cards = await evalSelect('s.cardCenters');
+check('в сетке 12 карточек', cards.length === 12, `${cards.length}`);
+const firstCard = cards.find((card) => card.id === 'l01');
+if (firstCard) await click(firstCard.x, firstCard.y);
 await waitFor("window.__NV_GAME__.scene.isActive('Puzzle')", 'первый уровень из карточки');
 st = await state();
 check('карточка запускает уровень l01', st.rating.revenue === 362200, `${st.rating.revenue}`);

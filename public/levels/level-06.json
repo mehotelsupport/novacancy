@@ -1,0 +1,49 @@
+{
+  "id": "l06",
+  "number": 6,
+  "title": "Своя кровать",
+  "subtitle": "Кровати, стыки и заморозка",
+  "nights": 14,
+  "startDate": "2026-07-19",
+  "categories": [
+    { "id": "standard", "title": "Стандарт", "rate": 4500 },
+    { "id": "comfort", "title": "Комфорт", "rate": 6200 },
+    { "id": "suite", "title": "Люкс", "rate": 9400 }
+  ],
+  "rooms": [
+    { "id": "101", "category": "standard", "bed": "double" },
+    { "id": "102", "category": "standard", "bed": "twin" },
+    { "id": "103", "category": "standard", "bed": "double" },
+    { "id": "201", "category": "comfort", "bed": "double" },
+    { "id": "202", "category": "comfort", "bed": "transformer" },
+    { "id": "203", "category": "comfort", "bed": "twin" },
+    { "id": "301", "category": "suite", "bed": "double" },
+    { "id": "302", "category": "suite", "bed": "transformer" }
+  ],
+  "bookings": [
+    { "id": "b01", "guest": "Ким", "room": "101", "from": 1, "to": 4, "category": "standard", "status": "paid", "paidUntil": 4, "group": null, "vip": false, "bed": "double" },
+    { "id": "b02", "guest": "Волков", "room": "101", "from": 4, "to": 7, "category": "standard", "status": "paid", "paidUntil": 7, "group": null, "vip": false },
+    { "id": "b03", "guest": "Гринёва", "room": "101", "from": 8, "to": 12, "category": "standard", "status": "paid", "paidUntil": 12, "group": null, "vip": false, "bed": "double" },
+    { "id": "b04", "guest": "Лисов", "room": "102", "from": 1, "to": 5, "category": "standard", "status": "paid", "paidUntil": 5, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b05", "guest": "Мороз", "room": "203", "from": 6, "to": 9, "category": "standard", "status": "paid", "paidUntil": 9, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b06", "guest": "Ахметова", "room": "103", "from": 1, "to": 4, "category": "standard", "status": "paid", "paidUntil": 4, "group": null, "vip": false },
+    { "id": "b07", "guest": "Наумов", "room": "103", "from": 5, "to": 9, "category": "standard", "status": "paid", "paidUntil": 9, "group": null, "vip": false, "bed": "double" },
+    { "id": "b08", "guest": "Пахомова", "room": "201", "from": 1, "to": 3, "category": "comfort", "status": "checkedIn", "paidUntil": 3, "group": null, "vip": false, "bed": "double" },
+    { "id": "b09", "guest": "Северин", "room": "101", "from": 4, "to": 7, "category": "comfort", "status": "paid", "paidUntil": 7, "group": null, "vip": false },
+    { "id": "b10", "guest": "Никитин", "room": "201", "from": 8, "to": 12, "category": "comfort", "status": "paid", "paidUntil": 12, "group": null, "vip": false },
+    { "id": "b11", "guest": "Белова", "room": "202", "from": 1, "to": 4, "category": "comfort", "status": "paid", "paidUntil": 4, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b12", "guest": "Тихонов", "room": "103", "from": 5, "to": 9, "category": "comfort", "status": "paid", "paidUntil": 9, "group": null, "vip": false },
+    { "id": "b13", "guest": "Лапина", "room": "102", "from": 1, "to": 4, "category": "comfort", "status": "paid", "paidUntil": 4, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b14", "guest": "Кравцов", "room": "203", "from": 5, "to": 8, "category": "comfort", "status": "paid", "paidUntil": 8, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b15", "guest": "Романов", "room": "301", "from": 2, "to": 6, "category": "suite", "status": "paid", "paidUntil": 6, "group": null, "vip": true },
+    { "id": "b16", "guest": "Зайцев", "room": "302", "from": 7, "to": 10, "category": "suite", "status": "paid", "paidUntil": 10, "group": null, "vip": false },
+    { "id": "b17", "guest": "Ветрова", "room": "302", "from": 1, "to": 5, "category": "suite", "status": "paid", "paidUntil": 5, "group": null, "vip": false },
+    { "id": "b18", "guest": "Соколова", "room": "302", "from": 6, "to": 10, "category": "suite", "status": "paid", "paidUntil": 10, "group": null, "vip": false, "bed": "twin" }
+  ],
+  "targets": { "revenue": 385400, "loyaltyMin": 100 },
+  "actions": { "total": 8, "prepayment": 0 },
+  "goals": [
+    { "type": "placeAll" },
+    { "type": "revenueTarget" }
+  ]
+}

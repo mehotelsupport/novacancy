@@ -1,0 +1,47 @@
+{
+  "id": "l10",
+  "number": 10,
+  "title": "Предоплата",
+  "subtitle": "Риск отмены и все правила сразу",
+  "nights": 14,
+  "startDate": "2026-08-16",
+  "categories": [
+    { "id": "standard", "title": "Стандарт", "rate": 4500 },
+    { "id": "comfort", "title": "Комфорт", "rate": 6200 },
+    { "id": "suite", "title": "Люкс", "rate": 9400 }
+  ],
+  "rooms": [
+    { "id": "101", "category": "standard", "bed": "double" },
+    { "id": "102", "category": "standard", "bed": "twin" },
+    { "id": "103", "category": "standard", "bed": "double" },
+    { "id": "201", "category": "comfort", "bed": "double" },
+    { "id": "202", "category": "comfort", "bed": "transformer" },
+    { "id": "203", "category": "comfort", "bed": "twin" },
+    { "id": "301", "category": "suite", "bed": "double" },
+    { "id": "302", "category": "suite", "bed": "transformer" }
+  ],
+  "bookings": [
+    { "id": "b01", "guest": "Ким", "room": "103", "from": 1, "to": 5, "category": "standard", "status": "paid", "paidUntil": 5, "group": null, "vip": false },
+    { "id": "b02", "guest": "Волков", "room": "103", "from": 1, "to": 4, "category": "standard", "status": "paid", "paidUntil": 4, "group": null, "vip": false },
+    { "id": "b03", "guest": "Лисов", "room": "102", "from": 2, "to": 6, "category": "standard", "status": "paid", "paidUntil": 6, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b04", "guest": "Мороз", "room": "102", "from": 7, "to": 10, "category": "standard", "status": "paid", "paidUntil": 10, "group": null, "vip": false },
+    { "id": "b05", "guest": "Гринёва", "room": "301", "from": 5, "to": 8, "category": "standard", "status": "paid", "paidUntil": 8, "group": null, "vip": false },
+    { "id": "b06", "guest": "Пахомова", "room": "201", "from": 1, "to": 5, "category": "comfort", "status": "checkedIn", "paidUntil": 5, "group": null, "vip": false, "bed": "double" },
+    { "id": "b07", "guest": "Тихонов", "room": "202", "from": 6, "to": 9, "category": "comfort", "status": "paid", "paidUntil": 9, "group": null, "vip": false },
+    { "id": "b08", "guest": "Северин", "room": "202", "from": 3, "to": 7, "category": "comfort", "status": "checkedIn", "paidUntil": 7, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b09", "guest": "Никитин", "room": "202", "from": 8, "to": 12, "category": "comfort", "status": "paid", "paidUntil": 12, "group": null, "vip": false },
+    { "id": "b10", "guest": "Ахметова", "room": "203", "from": 1, "to": 4, "category": "comfort", "status": "paid", "paidUntil": 4, "group": null, "vip": false, "bed": "twin" },
+    { "id": "b11", "guest": "Ершов", "room": "203", "from": 5, "to": 9, "category": "comfort", "status": "unpaid", "paidUntil": null, "group": null, "vip": false, "cancelAtAction": 4 },
+    { "id": "b12", "guest": "Романов", "room": "201", "from": 2, "to": 6, "category": "suite", "status": "paid", "paidUntil": 6, "group": null, "vip": true },
+    { "id": "b13", "guest": "Зайцев", "room": "302", "from": 1, "to": 5, "category": "suite", "status": "paid", "paidUntil": 5, "group": null, "vip": false },
+    { "id": "b14", "guest": "Лапина", "room": "302", "from": 6, "to": 10, "category": "suite", "status": "paid", "paidUntil": 10, "group": null, "vip": false }
+  ],
+  "targets": { "revenue": 325700, "loyaltyMin": 95 },
+  "actions": { "total": 7, "prepayment": 2 },
+  "goals": [
+    { "type": "placeAll" },
+    { "type": "keepBooking", "booking": "b11" },
+    { "type": "vipStaysInRoom", "room": "301" },
+    { "type": "revenueTarget" }
+  ]
+}
