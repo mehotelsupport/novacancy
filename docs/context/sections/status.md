@@ -8,6 +8,38 @@
 
 ---
 
+## 2026-12-14 · Деплой на game.itmeh.ru — НАСТРОЕН (инфраструктура)
+
+**Что сделано**
+
+- Изучен сервер `91.229.8.212` (общий с отчётами `reports.itmeh.ru`): Debian 12, 2 vCPU,
+  1.9 ГБ RAM, 40 ГБ диска, Docker 29, сеть `proxy`, 80/443 держит `infra-caddy`.
+- Игра живёт в `/home/game`: контейнер `game-web` (`nginx:stable-alpine`, лимит 64 МБ, наружу портов
+  не публикует), в сети `proxy` с алиасом `game-web:80`. Отчёты не затронуты.
+- Домен — `mehotel-infra`, `sites-reports/game.caddy` (секрет `GAME_DOMAIN`), workflow `deploy-reports`
+  (вручную). Сертификат Let's Encrypt выпущен, `caddy reload` без перезапуска.
+- Деплой: push в `demo` → GitHub Actions `deploy`: сборка на раннере → `dist/` в `/home/game/public` →
+  `docker compose up -d --force-recreate` → проверка https и что `reports.itmeh.ru/healthz` = 200.
+- Ключ `~/.ssh/novacancy_deploy` добавлен на сервер, секреты `SSH_HOST`/`SSH_USER`/`SSH_KEY` — в репозитории.
+- Кэш: `assets/*` — год `immutable`, `index.html` — `no-cache`, `levels/*.json` — 5 минут.
+
+**Как проверить**
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://game.itmeh.ru/
+curl -sS -o /dev/null -w '%{http_code}\n' https://reports.itmeh.ru/healthz
+```
+
+**Важно**
+
+- На стенд попадает только закоммиченное в `demo`; незакоммиченная работа в папке на сервер не уезжает.
+- Пока DNS-кеш не истёк, часть сетей (например 1.1.1.1) ещё отдаёт старый адрес `95.170.152.41` —
+  обновится само по TTL.
+- Мониторинга на этом сервере нет: `monitor/` из `mehotel-infra` стоит только на демо-сервере;
+  постоянный адрес сервера — `91.229.8.212`, домены `reports.itmeh.ru` и `game.itmeh.ru`.
+
+---
+
 ## 2026-12-14 · Ф1 «Ядро пазла» — ЗАКРЫТ (код)
 
 **Этап:** Ф1. Один уровень: шахматка 8 комнат × 14 ночей, перенос незаехавших броней,
