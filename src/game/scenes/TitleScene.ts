@@ -1,13 +1,14 @@
 import Phaser from 'phaser';
-import { BRAND } from '../brand';
+import { BRAND, UI_COLORS } from '../brand';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { createButton } from '../ui/createButton';
 import { ASSET_KEYS } from './BootScene';
 
 /** 8 комнат × 14 ночей — формат MVP. Здесь только декоративная подложка будущей шахматки. */
 const ROOMS = 8;
 const NIGHTS = 14;
 
-/** Титульный экран-заглушка этапа Ф0: вордмарк, слоган, декоративная сетка. */
+/** Титульный экран: вордмарк, слоган и запуск первого уровня. */
 export class TitleScene extends Phaser.Scene {
   constructor() {
     super('Title');
@@ -31,23 +32,27 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setShadow(0, 0, BRAND.pink, 18, false, true);
 
-    this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 262, 'ЭТАП Ф0 · КАРКАС СОБРАН', {
-        fontFamily: 'Inter, Segoe UI, sans-serif',
-        fontSize: '20px',
-        color: '#FFFFFF',
-      })
-      .setOrigin(0.5)
-      .setAlpha(0.55);
+    createButton(this, {
+      x: GAME_WIDTH / 2,
+      y: GAME_HEIGHT / 2 + 250,
+      width: 240,
+      height: 64,
+      label: 'ИГРАТЬ',
+      fillColor: BRAND.pink,
+      textColor: BRAND.text,
+      fontSize: 20,
+      radius: 32,
+      onClick: () => this.scene.start('Puzzle'),
+    });
 
     this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT - 48, 'дальше: Ф1 — ядро пазла', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 300, '8 комнат · 14 ночей · один уровень', {
         fontFamily: 'Inter, Segoe UI, sans-serif',
-        fontSize: '18px',
-        color: BRAND.cyan,
+        fontSize: '16px',
+        color: UI_COLORS.inkMuted,
       })
       .setOrigin(0.5)
-      .setAlpha(0.7);
+      .setAlpha(0.8);
   }
 
   /** Тонкая сетка «комнаты × ночи» — визуальный якорь, игровой логики тут нет. */
@@ -68,7 +73,7 @@ export class TitleScene extends Phaser.Scene {
     }
 
     const frame = this.add.graphics();
-    frame.lineStyle(2, 0x8fe9f5, 0.18);
+    frame.lineStyle(2, Phaser.Display.Color.HexStringToColor(BRAND.cyan).color, 0.18);
     frame.strokeRect(x0, y0, width, height);
 
     this.tweens.add({

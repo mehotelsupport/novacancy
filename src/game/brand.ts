@@ -25,3 +25,16 @@ export const BOOKING_STATUS_COLOR = {
 } as const;
 
 export type BookingStatus = keyof typeof BOOKING_STATUS_COLOR;
+
+/** Цвета тёмного игрового UI этапа Ф1. */
+export const UI_COLORS = {
+  surfaceDark: '#23232E',
+  surfaceDarkAlt: '#1F1F29',
+  line: '#343446',
+  ink: '#F4F4F8',
+  inkMuted: '#9A9AAE',
+  success: '#8FE9F5',
+  danger: '#E06A6A',
+  conflict: '#FF6E9C',
+  toast: '#2B2B38',
+} as const;

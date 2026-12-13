@@ -23,6 +23,8 @@ npm run preview   # посмотреть собранное в dist/
 npm run typecheck # только проверка типов
 ```
 
+Если под PowerShell `npm` блокируется политикой выполнения — запускай `npm.cmd run ...`.
+
 ## Структура
 
 | Путь | Что там |
@@ -30,7 +32,11 @@ npm run typecheck # только проверка типов
 | `src/main.ts` | точка входа: создаёт Phaser.Game |
 | `src/game/config.ts` | конфиг Phaser, логическое разрешение 1280×800 |
 | `src/game/brand.ts` | палитра и цвета статусов броней — единственный источник цветов |
-| `src/game/scenes/` | сцены Phaser; сейчас `Boot` и `Title` (заглушка Ф0) |
+| `src/game/scenes/` | сцены Phaser: `Boot`, `Title`, `Puzzle` |
+| `src/game/level/` | модель уровня и валидатор JSON (`parseLevel.ts`) |
+| `src/game/puzzle/` | чистая логика пазла: переносы, конфликты, undo, цели |
+| `src/game/ui/` | общие UI-элементы (кнопка) |
+| `public/levels/` | JSON уровней; сейчас `level-01.json` |
 | `assets/brand/` | логотипы и иконка, эталонные PNG + черновые SVG |
 | `docs/context/sections/` | roadmap, status, decisions, brand, game-rules |
 | `.dsh/project.json` | манифест файлов проекта для DSH |

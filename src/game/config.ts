@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BRAND } from './brand';
 import { BootScene } from './scenes/BootScene';
+import { PuzzleScene } from './scenes/PuzzleScene';
 import { TitleScene } from './scenes/TitleScene';
 
 /** Логическое разрешение игры. Всё верстаем в этих координатах, масштаб делает Phaser. */
@@ -22,6 +23,6 @@ export function createGameConfig(parent: string): Phaser.Types.Core.GameConfig {
       antialias: true,
       roundPixels: false,
     },
-    scene: [BootScene, TitleScene],
+    scene: [BootScene, TitleScene, PuzzleScene],
   };
 }
