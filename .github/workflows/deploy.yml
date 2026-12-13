@@ -1,0 +1,106 @@
+# Деплой NO VACANCY на game.itmeh.ru: при push в demo (или Actions → deploy → Run workflow).
+# Секреты репозитория: SSH_HOST (91.229.8.212), SSH_USER (root), SSH_KEY (приватный ключ ~/.ssh/novacancy_deploy),
+# (опц.) SSH_PORT. Сборка идёт на раннере; на сервер уезжает только dist/ → /home/game/public.
+# Файлы /home/game/docker-compose.yml и nginx.conf — из deploy/ этого репозитория.
+# Caddy (домен и сертификат) — отдельно: mehotel-infra, workflow deploy-reports, sites-reports/game.caddy.
+name: deploy
+
+on:
+  push:
+    branches: [demo]
+  workflow_dispatch:
+
+concurrency:
+  group: game-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
+      PORT: ${{ secrets.SSH_PORT || '22' }}
+      DIR: /home/game
+      SITE: https://game.itmeh.ru
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Сборка
+        run: |
+          npm ci
+          npm run build          # tsc --noEmit + vite build
+          test -f dist/index.html || { echo "::error title=Сборка::dist/index.html не собрался"; exit 1; }
+          echo "файлов в dist: $(find dist -type f | wc -l), размер: $(du -sh dist | cut -f1)"
+
+      - name: Проверка секретов и SSH
+        run: |
+          fail(){ echo "::error title=Деплой::$1"; exit 1; }
+          [ -n "$HOST" ] || fail "Секрет SSH_HOST пустой или не создан"
+          [ -n "$SSH_USER" ] || fail "Секрет SSH_USER пустой или не создан"
+          [ -n "$SSH_KEY" ] || fail "Секрет SSH_KEY пустой или не создан"
+          HOST=$(echo "$HOST" | tr -d '[:space:]')
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          ssh-keygen -y -f ~/.ssh/id_deploy >/dev/null 2>&1 || fail "SSH_KEY не похож на приватный ключ"
+          printf 'Host srv\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' "$HOST" "$SSH_USER" "$PORT" > ~/.ssh/config
+          out=$(ssh -o BatchMode=yes srv 'echo ok; command -v docker >/dev/null && echo docker-ok' 2>&1) || fail "SSH не подключился: $(echo "$out" | tail -3 | tr '\n' ' ')"
+          echo "$out" | grep -q docker-ok || fail "На сервере не найден docker"
+
+      - name: Проверка сервера (сеть proxy, место на диске)
+        run: |
+          ssh srv "DIR='$DIR' bash -s" <<'EOS'
+          set -e
+          docker network inspect proxy >/dev/null 2>&1 || docker network create proxy >/dev/null
+          mkdir -p "$DIR"
+          avail=$(df -Pm "$DIR" | awk 'NR==2{print $4}')
+          [ "$avail" -ge 500 ] || { echo "::error title=Сервер::на диске меньше 500 МБ свободно ($avail МБ)"; exit 1; }
+          echo "диска свободно: ${avail} МБ"
+          EOS
+
+      - name: Копирование сборки и файлов сервиса
+        run: |
+          # 1) статика во временную папку, 2) compose и nginx, 3) подмена public целиком.
+          tar czf - -C dist . | ssh srv "rm -rf '$DIR/.public.new' && mkdir -p '$DIR/.public.new' && tar xzf - -C '$DIR/.public.new'" \
+            || { echo "::error title=Деплой::не удалось скопировать dist в $DIR/.public.new"; exit 1; }
+          ssh srv "mkdir -p '$DIR'" && scp -q deploy/docker-compose.yml deploy/nginx.conf srv:"$DIR/" \
+            || { echo "::error title=Деплой::не удалось скопировать docker-compose.yml и nginx.conf"; exit 1; }
+
+      - name: Запуск
+        run: |
+          # public подменяется целиком: старые хэшированные ассеты не накапливаются.
+          # Пересоздание контейнера нужно, потому что bind mount указывает на каталог, а он новый.
+          ssh srv "cd '$DIR' && rm -rf public.old && { mv public public.old 2>/dev/null || true; } && mv .public.new public && docker compose up -d --force-recreate" 2>&1 | tail -20
+          [ "${PIPESTATUS[0]}" = 0 ] || { echo "::error title=Деплой::docker compose завершился с ошибкой"; exit 1; }
+
+      - name: Проверка здоровья
+        run: |
+          for i in $(seq 1 20); do
+            st=$(ssh srv "docker inspect -f '{{.State.Health.Status}}' game-web 2>/dev/null" || true)
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$SITE/" || true)
+            echo "попытка $i: контейнер=$st, $SITE=$code"
+            if [ "$st" = healthy ] && [ "$code" = 200 ]; then
+              title=$(curl -sS -m 10 "$SITE/" | grep -o '<title>[^<]*' | head -1 | cut -c8-)
+              echo "::notice title=game.itmeh.ru::обновлён и отвечает 200 ($title)"
+              curl -sS -o /dev/null -w 'assets: %{http_code}\n' -m 10 "$SITE/assets/$(ls dist/assets | grep -m1 '\.js$')" || true
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "--- логи web"; ssh srv "docker logs --tail 60 game-web" 2>&1 || true
+          echo "::error title=Деплой::game-web не стал healthy или сайт не отвечает 200"
+          exit 1
+
+      - name: Проверить, что отчёты не задеты
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 https://reports.itmeh.ru/healthz || true)
+          echo "reports.itmeh.ru/healthz: $code"
+          [ "$code" = 200 ] || echo "::warning title=Отчёты::reports.itmeh.ru/healthz вернул $code — проверьте сервер"

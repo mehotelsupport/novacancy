@@ -25,6 +25,23 @@ npm run typecheck # только проверка типов
 
 Если под PowerShell `npm` блокируется политикой выполнения — запускай `npm.cmd run ...`.
 
+## Деплой (демо-стенд game.itmeh.ru)
+
+```bash
+git push origin demo   # → GitHub Actions «deploy»: сборка → заливка на сервер → проверка https
+```
+
+- Стенд: https://game.itmeh.ru. Сервер `91.229.8.212` — общий с отчётами (`reports.itmeh.ru`, папка
+  `/home/reports`). Наш сервис — папка `/home/game`, контейнер `game-web` (nginx). Домен и сертификат
+  отдаёт общий Caddy (`mehotel-infra`, `sites-reports/game.caddy`), он же держит 80/443.
+- Сборка идёт на раннере GitHub, на сервер уезжает только `dist/` → `/home/game/public`. Node на
+  сервере не нужен. Файлы сервиса — `deploy/docker-compose.yml` и `deploy/nginx.conf`.
+- Секреты репозитория: `SSH_HOST`, `SSH_USER`, `SSH_KEY` (ключ `~/.ssh/novacancy_deploy`, он же
+  добавлен на сервер). Домен — секрет `GAME_DOMAIN` в `mehotel-infra`.
+- **Чужие папки и контейнеры на сервере не трогать**: `reports-web`, `reports-db`, `infra-caddy`
+  обслуживают отчёты. `docker compose down` запускать только в `/home/game`.
+- Подробности и разбор поломок — `docs/context/sections/build-and-deploy.md`.
+
 ## Структура
 
 | Путь | Что там |
@@ -39,6 +56,8 @@ npm run typecheck # только проверка типов
 | `public/levels/` | JSON уровней; сейчас `level-01.json` |
 | `assets/brand/` | логотипы и иконка, эталонные PNG + черновые SVG |
 | `docs/context/sections/` | roadmap, status, decisions, brand, game-rules |
+| `deploy/` | `docker-compose.yml` и `nginx.conf` демо-стенда, копируются на сервер |
+| `.github/workflows/deploy.yml` | деплой на game.itmeh.ru при push в `demo` |
 | `.dsh/project.json` | манифест файлов проекта для DSH |
 
 ## Как работаем в чате
@@ -69,7 +88,8 @@ npm run typecheck # только проверка типов
 ## Секреты и git
 
 - Ключи, токены, пароли — только в `.env` (в репозиторий не попадает); шаблон — `.env.example`.
-- Коммитим в демо-ветку. Production-ветка и production-деплой — только по отдельному слову «делай».
+- Коммитим в демо-ветку: push в `demo` сам выкатывает демо-стенд game.itmeh.ru.
+  Production-ветка и production-деплой — только по отдельному слову «делай».
 - Вложенных git-репозиториев не делаем.
 
 <!-- dsh-projects:start -->

@@ -1,0 +1,31 @@
+# NO VACANCY — статика игры на сервере. Папка на сервере: /home/game (код не копируется,
+# туда кладутся только dist/ в public/ и этот compose с nginx.conf).
+# Домен game.itmeh.ru даёт общий Caddy сервера: mehotel-infra, sites-reports/game.caddy.
+# Порты 80/443 не публикуем: Caddy ходит к контейнеру по алиасу game-web в сети proxy.
+name: game
+
+services:
+  web:
+    image: nginx:stable-alpine
+    container_name: game-web
+    restart: unless-stopped
+    volumes:
+      - ./public:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    networks:
+      proxy:
+        aliases: [game-web]
+
+networks:
+  proxy:
+    external: true

@@ -23,17 +23,48 @@ npm run preview    # локальная проверка dist/
 
 ## Демо на game.itmeh.ru
 
-Требования брифа: статика в корне домена, HTTPS обязателен.
+Статика в корне домена, HTTPS обязателен — так и сделано с 13.12.2026.
 
-Порядок для Ф4 (сервер и способ доставки уточнить у Антона — SSH, панель, CI):
+```bash
+git push origin demo     # дальше всё делает GitHub Actions «deploy»
+```
 
-1. `npm run build`.
-2. Выложить содержимое `dist/` в корень `game.itmeh.ru` (webroot документа корня домена).
-3. Убедиться, что `index.html` отдаётся как SPA-файл и HTTPS-сертификат активен.
-4. Проверить установку PWA и офлайн (см. Ф4).
-5. кэш: `index.html` и service worker — без долгого кэширования, хэшированные ассеты — надолго.
+Что происходит: сборка на раннере → `dist/` уезжает архивом в `/home/game/.public.new` →
+подмена `/home/game/public` → `docker compose up -d --force-recreate` → проверка
+`https://game.itmeh.ru` (200) и заодно `reports.itmeh.ru/healthz` (чтобы не задеть отчёты).
+Сборка упала — на сервере остаётся прежняя версия.
 
-Деплой в прод — **только по слову «делай»**. В демо-ветке достаточно локальной проверки.
+| Что | Где |
+| --- | --- |
+| Сервер | `91.229.8.212` (общий с отчётами), папка `/home/game` |
+| Контейнер | `game-web` (`nginx:stable-alpine`), порты наружу не публикует |
+| Сеть | внешняя `proxy`, алиас `game-web:80` |
+| Домен и сертификат | `mehotel-infra`: `sites-reports/game.caddy`, workflow `deploy-reports` (вручную), секрет `GAME_DOMAIN` |
+| Секреты `novacancy` | `SSH_HOST`, `SSH_USER`, `SSH_KEY` (ключ `~/.ssh/novacancy_deploy`) |
+| Файлы сервиса | `deploy/docker-compose.yml`, `deploy/nginx.conf` |
+
+Кэш: `assets/*` (в имени хэш) — год с `immutable`; `index.html`, `sw.js`, манифест — `no-cache`;
+`levels/*.json` — 5 минут (имя без хэша, правки уровней подхватываются без переименования).
+Сжатие — Caddy (`encode zstd gzip`), в nginx gzip выключен.
+
+Если домен не открывается:
+
+```bash
+ssh root@91.229.8.212
+ls /home/infra/sites                       # есть ли game.caddy
+docker logs --tail 50 infra-caddy          # сертификат game.itmeh.ru, ошибки ACME
+docker ps --filter name=game-web           # healthy?
+docker logs --tail 50 game-web
+curl -s -o /dev/null -w '%{http_code}\n' --resolve game.itmeh.ru:443:127.0.0.1 https://game.itmeh.ru/
+```
+
+- 502 — контейнер `game-web` не запущен или не в сети `proxy`;
+- сертификата нет — A-запись домена смотрит не на `91.229.8.212`;
+- отчёты упали одновременно — смотреть `reports-web`, `infra-caddy`; сервисы независимы, общий у них
+  только Caddy и диск.
+
+Перезалить только Caddy (без деплоя игры): `mehotel-infra` → Actions → `deploy-reports` →
+Run workflow → подтверждение `reports.itmeh.ru`.
 
 ## Аналогии с вебом (для Антона)
 
