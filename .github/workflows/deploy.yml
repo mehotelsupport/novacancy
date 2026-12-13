@@ -19,10 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      HOST: ${{ secrets.SSH_HOST }}
-      SSH_USER: ${{ secrets.SSH_USER }}
-      SSH_KEY: ${{ secrets.SSH_KEY }}
-      PORT: ${{ secrets.SSH_PORT || '22' }}
       DIR: /home/game
       SITE: https://game.itmeh.ru
 
@@ -42,6 +38,11 @@ jobs:
           echo "файлов в dist: $(find dist -type f | wc -l), размер: $(du -sh dist | cut -f1)"
 
       - name: Проверка секретов и SSH
+        env:
+          HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
           fail(){ echo "::error title=Деплой::$1"; exit 1; }
           [ -n "$HOST" ] || fail "Секрет SSH_HOST пустой или не создан"
@@ -59,7 +60,12 @@ jobs:
         run: |
           ssh srv "DIR='$DIR' bash -s" <<'EOS'
           set -e
-          docker network inspect proxy >/dev/null 2>&1 || docker network create proxy >/dev/null
+          # сеть proxy создаёт инфраструктурный деплой (mehotel-infra). Её отсутствие — проблема
+          # Caddy, а не игры: свою сеть здесь не поднимаем, иначе Caddy в неё не попадёт и будет 502.
+          if ! docker network inspect proxy >/dev/null 2>&1; then
+            echo "::error title=Сервер::нет docker-сети proxy — сначала деплой mehotel-infra (deploy-reports)"
+            exit 1
+          fi
           mkdir -p "$DIR"
           avail=$(df -Pm "$DIR" | awk 'NR==2{print $4}')
           [ "$avail" -ge 500 ] || { echo "::error title=Сервер::на диске меньше 500 МБ свободно ($avail МБ)"; exit 1; }
@@ -68,7 +74,7 @@ jobs:
 
       - name: Копирование сборки и файлов сервиса
         run: |
-          # 1) статика во временную папку, 2) compose и nginx, 3) подмена public целиком.
+          # 1) статика во временную папку, 2) compose и nginx рядом, 3) подмена public (в шаге «Запуск»).
           tar czf - -C dist . | ssh srv "rm -rf '$DIR/.public.new' && mkdir -p '$DIR/.public.new' && tar xzf - -C '$DIR/.public.new'" \
             || { echo "::error title=Деплой::не удалось скопировать dist в $DIR/.public.new"; exit 1; }
           ssh srv "mkdir -p '$DIR'" && scp -q deploy/docker-compose.yml deploy/nginx.conf srv:"$DIR/" \
@@ -77,8 +83,9 @@ jobs:
       - name: Запуск
         run: |
           # public подменяется целиком: старые хэшированные ассеты не накапливаются.
+          # Файл .rollback-ready говорит шагу отката, что подмена уже случилась.
           # Пересоздание контейнера нужно, потому что bind mount указывает на каталог, а он новый.
-          ssh srv "cd '$DIR' && rm -rf public.old && { mv public public.old 2>/dev/null || true; } && mv .public.new public && docker compose up -d --force-recreate" 2>&1 | tail -20
+          ssh srv "cd '$DIR' && rm -rf public.old && { mv public public.old 2>/dev/null || true; } && touch .rollback-ready && mv .public.new public && docker compose up -d --force-recreate" 2>&1 | tail -20
           [ "${PIPESTATUS[0]}" = 0 ] || { echo "::error title=Деплой::docker compose завершился с ошибкой"; exit 1; }
 
       - name: Проверка здоровья
@@ -88,9 +95,12 @@ jobs:
             code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$SITE/" || true)
             echo "попытка $i: контейнер=$st, $SITE=$code"
             if [ "$st" = healthy ] && [ "$code" = 200 ]; then
-              title=$(curl -sS -m 10 "$SITE/" | grep -o '<title>[^<]*' | head -1 | cut -c8-)
-              echo "::notice title=game.itmeh.ru::обновлён и отвечает 200 ($title)"
-              curl -sS -o /dev/null -w 'assets: %{http_code}\n' -m 10 "$SITE/assets/$(ls dist/assets | grep -m1 '\.js$')" || true
+              title=$(curl -sS -m 10 "$SITE/" | grep -o '<title>[^<]*' | head -1 | cut -c8- || true)
+              echo "::notice title=game.itmeh.ru::обновлён и отвечает 200 (${title:-без title})"
+              asset=$(ls dist/assets | grep -m1 '\.js$' || true)
+              acode=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$SITE/assets/$asset" || true)
+              [ -n "$asset" ] && [ "$acode" = 200 ] || { echo "::error title=Деплой::основной JS-файл ($asset) не отдаётся: $acode"; exit 1; }
+              echo "::notice title=Сборка::/assets/$asset отдаётся"
               exit 0
             fi
             sleep 5
@@ -99,7 +109,15 @@ jobs:
           echo "::error title=Деплой::game-web не стал healthy или сайт не отвечает 200"
           exit 1
 
+      - name: Откат на предыдущую версию
+        if: failure()
+        run: |
+          # Срабатывает, только если каталог public уже подменили (.rollback-ready).
+          # Без этого условия можно откатить не ту версию — ту, что лежала до предыдущего деплоя.
+          ssh srv "cd '$DIR' && if [ -f .rollback-ready ]; then rm -rf public && mv public.old public && docker compose up -d --force-recreate >/dev/null && rm -f .rollback-ready && echo ROLLED_BACK; else echo NOTHING_TO_ROLL_BACK; fi" 2>&1 || echo "::warning title=Откат::не удалось вернуть предыдущую версию — смотрите логи выше"
+
       - name: Проверить, что отчёты не задеты
+        if: always()
         run: |
           code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 https://reports.itmeh.ru/healthz || true)
           echo "reports.itmeh.ru/healthz: $code"
