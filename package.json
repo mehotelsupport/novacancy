@@ -1,0 +1,20 @@
+{
+  "name": "no-vacancy",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "NO VACANCY — мобильная игра-головоломка про шахматку отеля",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

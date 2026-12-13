@@ -1,0 +1,10 @@
+# Единый перевод строки LF во всех текстовых файлах, бинарники не трогаем.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary

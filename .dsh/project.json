@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "archived": false,
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "description": "правила проекта NO VACANCY: стек, команды, продуктовая рамка",
+      "tag": "docs"
+    },
+    {
+      "path": "README.md",
+      "description": "описание проекта, быстрый старт и навигация по документам",
+      "tag": "docs"
+    },
+    {
+      "path": "docs/context/sections/roadmap.md",
+      "description": "этапы Ф0–Ф6: задачи, критерии приёмки, точки решения",
+      "tag": "docs"
+    },
+    {
+      "path": "docs/context/sections/status.md",
+      "description": "текущее состояние: что сделано, как проверить, что дальше, проблемы",
+      "tag": "docs"
+    },
+    {
+      "path": "docs/context/sections/decisions.md",
+      "description": "принятые решения (ADR) и их причины",
+      "tag": "docs"
+    },
+    {
+      "path": "docs/context/sections/brand.md",
+      "description": "бренд: палитра, цвета статусов броней, логотипы, правила визуала",
+      "tag": "design"
+    },
+    {
+      "path": "docs/context/sections/game-rules.md",
+      "description": "правила пазла, формулы результата и схема JSON уровня",
+      "tag": "docs"
+    },
+    {
+      "path": "docs/context/sections/build-and-deploy.md",
+      "description": "сборка, запуск, деплой демо и объяснение PWA/Capacitor/APK",
+      "tag": "docs"
+    }
+  ]
+}

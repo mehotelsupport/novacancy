@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520" fill="none">
+  <defs>
+    <filter id="gW" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="gM" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>
+    <linearGradient id="whiteG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C7D2E8"/>
+    </linearGradient>
+    <linearGradient id="pinkM" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD0DE"/><stop offset="0.55" stop-color="#FF7AA0"/><stop offset="1" stop-color="#F04B7E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- сетка шахматки -->
+  <g opacity="0.07">
+    <rect x="30" y="30" width="840" height="460" rx="34" fill="#DBE8E7"/>
+  </g>
+  <g opacity="0.10" fill="#8FE9F5">
+    <rect x="60" y="60" width="70" height="70" rx="8"/><rect x="200" y="60" width="70" height="70" rx="8"/>
+    <rect x="340" y="60" width="70" height="70" rx="8"/><rect x="480" y="60" width="70" height="70" rx="8"/>
+    <rect x="620" y="60" width="70" height="70" rx="8"/><rect x="760" y="60" width="70" height="70" rx="8"/>
+    <rect x="130" y="130" width="70" height="70" rx="8"/><rect x="270" y="130" width="70" height="70" rx="8"/>
+    <rect x="410" y="130" width="70" height="70" rx="8"/><rect x="550" y="130" width="70" height="70" rx="8"/>
+    <rect x="690" y="130" width="70" height="70" rx="8"/><rect x="830" y="130" width="70" height="70" rx="8"/>
+  </g>
+
+  <rect x="18" y="18" width="864" height="484" rx="40" stroke="#4A4A63" stroke-width="3"/>
+
+  <text x="450" y="150" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="400" font-size="22" letter-spacing="12" fill="#8FE9F5" opacity="0.9">ШАХМАТКА ОТЕЛЯ</text>
+
+  <g filter="url(#gW)" opacity="0.7">
+    <text x="450" y="330" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="112" letter-spacing="6" fill="#C7D2E8">ШАХ И МАТ</text>
+  </g>
+  <text x="450" y="330" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="112" letter-spacing="6" fill="url(#whiteG)">ШАХ И <tspan fill="url(#pinkM)">МАТ</tspan></text>
+
+  <g filter="url(#gM)" opacity="0.55">
+    <text x="450" y="330" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="112" letter-spacing="6" fill="#FF6E9C" opacity="0.35">МАТ</text>
+  </g>
+
+  <text x="450" y="440" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="400" font-size="22" letter-spacing="10" fill="#DBE8E7" opacity="0.7">BY ME HOTEL</text>
+</svg>

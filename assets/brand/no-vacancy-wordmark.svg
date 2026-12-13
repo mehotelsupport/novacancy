@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520" fill="none">
+  <defs>
+    <filter id="gP" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="gC" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>
+    <linearGradient id="pinkG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD0DE"/><stop offset="0.55" stop-color="#FF7AA0"/><stop offset="1" stop-color="#F04B7E"/>
+    </linearGradient>
+    <linearGradient id="cyanG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#D8FBFF"/><stop offset="0.5" stop-color="#8FE9F5"/><stop offset="1" stop-color="#4FCFE3"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="18" y="18" width="864" height="484" rx="40" stroke="#4A4A63" stroke-width="3"/>
+
+  <g filter="url(#gP)" opacity="0.85">
+    <text x="450" y="200" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="76" letter-spacing="26" fill="#FF6E9C">NO</text>
+  </g>
+  <text x="450" y="200" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="76" letter-spacing="26" fill="url(#pinkG)">NO</text>
+
+  <g filter="url(#gC)" opacity="0.85">
+    <text x="450" y="356" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="132" letter-spacing="8" fill="#5FD8E8">VACANCY</text>
+  </g>
+  <text x="450" y="356" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="800" font-size="132" letter-spacing="8" fill="url(#cyanG)">VACANCY</text>
+
+  <text x="450" y="444" text-anchor="middle" font-family="Bahnschrift, 'Segoe UI', Arial" font-weight="400" font-size="24" letter-spacing="10" fill="#DBE8E7" opacity="0.75">BY ME HOTEL</text>
+</svg>
