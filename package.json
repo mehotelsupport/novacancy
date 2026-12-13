@@ -8,7 +8,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:levels": "vite build --ssr tools/level-check.ts --outDir .tmp --emptyOutDir && node .tmp/level-check.js",
+    "check:browser": "node tools/browser-check.mjs",
+    "check:play": "node tools/play-check.mjs"
   },
   "dependencies": {
     "phaser": "^3.90.0"

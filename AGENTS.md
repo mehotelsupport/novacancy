@@ -49,11 +49,13 @@ git push origin demo   # → GitHub Actions «deploy»: сборка → зал�
 | `src/main.ts` | точка входа: создаёт Phaser.Game |
 | `src/game/config.ts` | конфиг Phaser, логическое разрешение 1280×800 |
 | `src/game/brand.ts` | палитра и цвета статусов броней — единственный источник цветов |
-| `src/game/scenes/` | сцены Phaser: `Boot`, `Title`, `Puzzle` |
-| `src/game/level/` | модель уровня и валидатор JSON (`parseLevel.ts`) |
-| `src/game/puzzle/` | чистая логика пазла: переносы, конфликты, undo, цели |
+| `src/game/scenes/` | сцены Phaser: `Boot`, `Title`, `LevelSelect`, `Puzzle` |
+| `src/game/level/` | модель уровня, кровати и валидатор JSON (`parseLevel.ts`) |
+| `src/game/puzzle/` | чистая логика: ходы, сплит/склейка, предоплаты, выручка, лояльность, звёзды |
 | `src/game/ui/` | общие UI-элементы (кнопка) |
-| `public/levels/` | JSON уровней; сейчас `level-01.json` |
+| `src/game/format.ts` | форматирование денег и ночей для HUD |
+| `public/levels/` | JSON уровней: `level-01..05.json` + манифест `index.json` |
+| `tools/` | проверки без ручного клика: `level-check.ts`, `browser-check.mjs`, `play-check.mjs` |
 | `assets/brand/` | логотипы и иконка, эталонные PNG + черновые SVG |
 | `docs/context/sections/` | roadmap, status, decisions, brand, game-rules |
 | `deploy/` | `docker-compose.yml` и `nginx.conf` демо-стенда, копируются на сервер |

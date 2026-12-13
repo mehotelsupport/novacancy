@@ -1,13 +1,23 @@
 import { BOOKING_STATUS_COLOR } from '../brand';
 import type { BookingStatus } from '../brand';
-import type { BedType, Category, Level, LevelBooking, LevelGoal, Room } from './types';
+import { BED_TITLES, bedFits } from './beds';
+import type {
+  BedRequest,
+  BedType,
+  Category,
+  Level,
+  LevelBooking,
+  LevelGoal,
+  Room,
+} from './types';
 
 type UnknownRecord = Record<string, unknown>;
 
 const BEDS: readonly BedType[] = ['double', 'twin', 'transformer'];
+const BED_REQUESTS: readonly BedRequest[] = ['any', 'double', 'twin'];
 
 function fail(message: string): never {
-  throw new Error(`level-01.json: ${message}`);
+  throw new Error(message);
 }
 
 function objectAt(value: unknown, path: string): UnknownRecord {
@@ -111,7 +121,7 @@ function parseRooms(value: unknown, categoryIds: ReadonlySet<string>): Room[] {
 function parseBookings(
   value: unknown,
   nights: number,
-  roomIds: ReadonlySet<string>,
+  roomsById: ReadonlyMap<string, Room>,
   categoryIds: ReadonlySet<string>,
 ): LevelBooking[] {
   const ids = new Set<string>();
@@ -125,7 +135,8 @@ function parseBookings(
     ids.add(id);
 
     const room = stringAt(raw.room, `${path}.room`);
-    if (!roomIds.has(room)) {
+    const roomData = roomsById.get(room);
+    if (!roomData) {
       fail(`${path}.room — неизвестный номер «${room}»`);
     }
     const category = stringAt(raw.category, `${path}.category`);
@@ -145,14 +156,45 @@ function parseBookings(
     }
 
     let paidUntil: number | null = null;
-    if (raw.paidUntil !== null) {
+    if (raw.paidUntil !== null && raw.paidUntil !== undefined) {
       paidUntil = integerAt(raw.paidUntil, `${path}.paidUntil`);
       if (paidUntil < from || paidUntil > to) {
         fail(`${path}.paidUntil — требуется null или целое от from до to`);
       }
     }
 
-    if (raw.group !== null && typeof raw.group !== 'string') {
+    let bed: BedRequest = 'any';
+    if (raw.bed !== undefined && raw.bed !== null) {
+      const rawBed = stringAt(raw.bed, `${path}.bed`);
+      if (!BED_REQUESTS.includes(rawBed as BedRequest)) {
+        fail(`${path}.bed — ожидается any, double или twin`);
+      }
+      bed = rawBed as BedRequest;
+    }
+    if (!bedFits(roomData.bed, bed)) {
+      fail(
+        `${path}.bed — стартовый номер ${room} не подходит: «${BED_TITLES[roomData.bed]}» `
+          + `при запросе «${bed}». Несовместимость кровати на старте недопустима`,
+      );
+    }
+
+    let cancelAtAction: number | null = null;
+    if (raw.cancelAtAction !== null && raw.cancelAtAction !== undefined) {
+      cancelAtAction = integerAt(raw.cancelAtAction, `${path}.cancelAtAction`);
+      if (cancelAtAction < 1) {
+        fail(`${path}.cancelAtAction — требуется целое не меньше 1`);
+      }
+      if (status !== 'unpaid' && status !== 'overdue') {
+        fail(`${path}.cancelAtAction — риск отмены бывает только у unpaid/overdue`);
+      }
+    }
+
+    let splitGroup: string | null = null;
+    if (raw.splitGroup !== null && raw.splitGroup !== undefined) {
+      splitGroup = stringAt(raw.splitGroup, `${path}.splitGroup`);
+    }
+
+    if (raw.group !== null && raw.group !== undefined && typeof raw.group !== 'string') {
       fail(`${path}.group — ожидается null или строка`);
     }
 
@@ -165,8 +207,12 @@ function parseBookings(
       category,
       status: status as BookingStatus,
       paidUntil,
-      group: raw.group as string | null,
+      group: (raw.group as string | null | undefined) ?? null,
       vip: booleanAt(raw.vip, `${path}.vip`),
+      bed,
+      cancelAtAction,
+      splitGroup,
+      prepaid: raw.prepaid === undefined ? false : booleanAt(raw.prepaid, `${path}.prepaid`),
     };
   });
 
@@ -182,33 +228,96 @@ function parseBookings(
     }
   }
 
+  const splitParts = new Map<string, LevelBooking[]>();
+  for (const booking of bookings) {
+    if (!booking.splitGroup) continue;
+    const parts = splitParts.get(booking.splitGroup) ?? [];
+    parts.push(booking);
+    splitParts.set(booking.splitGroup, parts);
+  }
+  for (const [group, parts] of splitParts) {
+    if (parts.length !== 2) {
+      fail(`splitGroup «${group}» — ожидаются ровно две части, найдено ${parts.length}`);
+    }
+    const [first, second] = parts;
+    if (!first || !second) continue;
+    if (first.guest !== second.guest) {
+      fail(`splitGroup «${group}» — части принадлежат разным гостям`);
+    }
+    const earlier = first.from <= second.from ? first : second;
+    const later = earlier === first ? second : first;
+    if (earlier.to !== later.from) {
+      fail(`splitGroup «${group}» — части должны идти подряд (выезд = заезд)`);
+    }
+  }
+
   return bookings;
 }
 
-function parseGoals(value: unknown, roomIds: ReadonlySet<string>): LevelGoal[] {
+function parseGoals(
+  value: unknown,
+  roomsById: ReadonlyMap<string, Room>,
+  bookings: readonly LevelBooking[],
+): LevelGoal[] {
+  const bookingIds = new Set(bookings.map((booking) => booking.id));
   return arrayAt(value, 'goals').map((item, index): LevelGoal => {
     const path = `goals[${index}]`;
     const raw = objectAt(item, path);
     const type = stringAt(raw.type, `${path}.type`);
-    if (type === 'placeAll') {
+    if (type === 'placeAll' || type === 'revenueTarget') {
       return { type };
     }
     if (type === 'vipStaysInRoom') {
       const room = stringAt(raw.room, `${path}.room`);
-      if (!roomIds.has(room)) {
+      if (!roomsById.has(room)) {
         fail(`${path}.room — неизвестный номер «${room}»`);
       }
       return { type, room };
+    }
+    if (type === 'groupInOneRoom') {
+      const group = stringAt(raw.group, `${path}.group`);
+      if (!bookings.some((booking) => booking.group === group)) {
+        fail(`${path}.group — нет броней с группой «${group}»`);
+      }
+      return { type, group };
+    }
+    if (type === 'mergeGuest') {
+      const guest = stringAt(raw.guest, `${path}.guest`);
+      if (bookings.filter((booking) => booking.guest === guest).length < 2) {
+        fail(`${path}.guest — для mergeGuest нужно минимум две брони гостя «${guest}»`);
+      }
+      return { type, guest };
+    }
+    if (type === 'keepBooking') {
+      const booking = stringAt(raw.booking, `${path}.booking`);
+      if (!bookingIds.has(booking)) {
+        fail(`${path}.booking — неизвестная бронь «${booking}»`);
+      }
+      return { type, booking };
     }
     return fail(`${path}.type — неподдерживаемая цель «${type}»`);
   });
 }
 
 /** Проверяет внешний JSON и возвращает независимую типизированную модель уровня. */
-export function parseLevel(raw: unknown): Level {
+export function parseLevel(raw: unknown, source = 'JSON уровня'): Level {
+  try {
+    return parseLevelUnsafe(raw);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'неизвестная ошибка';
+    throw new Error(`${source}: ${message}`);
+  }
+}
+
+function parseLevelUnsafe(raw: unknown): Level {
   const root = objectAt(raw, 'корень');
   const id = stringAt(root.id, 'id');
+  const number = root.number === undefined ? 1 : integerAt(root.number, 'number');
+  if (number < 1) {
+    fail('number — требуется целое не меньше 1');
+  }
   const title = stringAt(root.title, 'title');
+  const subtitle = root.subtitle === undefined ? '' : stringAt(root.subtitle, 'subtitle', false);
   const nights = integerAt(root.nights, 'nights');
   if (nights < 1 || nights > 31) {
     fail('nights — требуется целое от 1 до 31');
@@ -217,9 +326,9 @@ export function parseLevel(raw: unknown): Level {
   const categories = parseCategories(root.categories);
   const categoryIds = new Set(categories.map((category) => category.id));
   const rooms = parseRooms(root.rooms, categoryIds);
-  const roomIds = new Set(rooms.map((room) => room.id));
-  const bookings = parseBookings(root.bookings, nights, roomIds, categoryIds);
-  const goals = parseGoals(root.goals, roomIds);
+  const roomsById = new Map(rooms.map((room) => [room.id, room]));
+  const bookings = parseBookings(root.bookings, nights, roomsById, categoryIds);
+  const goals = parseGoals(root.goals, roomsById, bookings);
 
   if (goals.some((goal) => goal.type === 'vipStaysInRoom') && !bookings.some((booking) => booking.vip)) {
     fail('goals — для vipStaysInRoom нужна хотя бы одна VIP-бронь');
@@ -238,13 +347,18 @@ export function parseLevel(raw: unknown): Level {
   const targets = objectAt(root.targets, 'targets');
   const revenue = numberAt(targets.revenue, 'targets.revenue');
   const loyaltyMin = numberAt(targets.loyaltyMin, 'targets.loyaltyMin');
-  if (revenue < 0 || loyaltyMin < 0) {
-    fail('targets — значения не должны быть отрицательными');
+  if (revenue < 0) {
+    fail('targets.revenue — значение не должно быть отрицательным');
+  }
+  if (loyaltyMin < 0 || loyaltyMin > 100) {
+    fail('targets.loyaltyMin — требуется от 0 до 100');
   }
 
   return {
     id,
+    number,
     title,
+    subtitle,
     nights,
     startDate,
     categories,

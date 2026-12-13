@@ -1,6 +1,8 @@
 {
   "id": "l01",
+  "number": 1,
   "title": "Полный дом",
+  "subtitle": "Переносы и заморозка",
   "nights": 14,
   "startDate": "2026-06-14",
   "categories": [
@@ -38,7 +40,7 @@
     { "id": "b17", "guest": "Романов", "room": "203", "from": 4, "to": 9, "category": "suite", "status": "paid", "paidUntil": 9, "group": null, "vip": true },
     { "id": "b18", "guest": "Зайцев", "room": "302", "from": 3, "to": 9, "category": "suite", "status": "unpaid", "paidUntil": 3, "group": null, "vip": false }
   ],
-  "targets": { "revenue": 168000, "loyaltyMin": 80 },
+  "targets": { "revenue": 378200, "loyaltyMin": 100 },
   "actions": { "total": 8, "prepayment": 0 },
   "goals": [
     { "type": "placeAll" },

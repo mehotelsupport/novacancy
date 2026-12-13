@@ -31,6 +31,12 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
+    // ?level=l04 — быстрый вход в конкретный уровень для проверки и разработки.
+    const requested = new URLSearchParams(window.location.search).get('level');
+    if (requested && /^l\d{2}$/.test(requested)) {
+      this.scene.start('Puzzle', { levelId: requested });
+      return;
+    }
     this.scene.start('Title');
   }
 }

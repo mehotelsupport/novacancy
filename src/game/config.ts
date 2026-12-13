@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BRAND } from './brand';
 import { BootScene } from './scenes/BootScene';
+import { LevelSelectScene } from './scenes/LevelSelectScene';
 import { PuzzleScene } from './scenes/PuzzleScene';
 import { TitleScene } from './scenes/TitleScene';
 
@@ -23,6 +24,6 @@ export function createGameConfig(parent: string): Phaser.Types.Core.GameConfig {
       antialias: true,
       roundPixels: false,
     },
-    scene: [BootScene, TitleScene, PuzzleScene],
+    scene: [BootScene, TitleScene, LevelSelectScene, PuzzleScene],
   };
 }

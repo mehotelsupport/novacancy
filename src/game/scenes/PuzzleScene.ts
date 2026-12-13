@@ -1,20 +1,23 @@
 import Phaser from 'phaser';
 import { BOOKING_STATUS_COLOR, BRAND, UI_COLORS } from '../brand';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { formatMoney, nightsText } from '../format';
+import { BED_SHORT, bedFits } from '../level/beds';
 import { parseLevel } from '../level/parseLevel';
-import type { BedType, Level, Room } from '../level/types';
+import type { Level, LevelIndex } from '../level/types';
 import { PuzzleState } from '../puzzle/PuzzleState';
-import type { BookingState } from '../puzzle/PuzzleState';
+import type { BookingState, CancelledBooking } from '../puzzle/PuzzleState';
 import { createButton } from '../ui/createButton';
 
-const LEVEL_KEY = 'level-01';
 const FONT = 'Inter, Segoe UI, sans-serif';
+
 const FIELD_LEFT = 20;
 const ROOM_COLUMN_WIDTH = 140;
 const GRID_LEFT = FIELD_LEFT + ROOM_COLUMN_WIDTH;
 const NIGHT_WIDTH = 56;
 const GRID_RIGHT = 944;
 const FIELD_WIDTH = GRID_RIGHT - FIELD_LEFT;
+const HEADER_HEIGHT = 92;
 const NIGHTS_TOP = 124;
 const NIGHTS_HEADER_HEIGHT = 36;
 const ROWS_TOP = NIGHTS_TOP + NIGHTS_HEADER_HEIGHT;
@@ -22,11 +25,10 @@ const ROW_HEIGHT = 66;
 const GRID_BOTTOM = 688;
 const GOALS_X = 964;
 const GOALS_WIDTH = 296;
-const BED_TITLES: Record<BedType, string> = {
-  double: 'Двуспальная',
-  twin: 'Две кровати',
-  transformer: 'Трансформер',
-};
+const ACTION_Y = 744;
+const ACTION_HEIGHT = 48;
+const LEGEND_Y = 700;
+
 const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'] as const;
 const MONTHS = [
   'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
@@ -36,9 +38,13 @@ const STATUS_LEGEND = [
   { status: 'paid', title: 'Оплачено' },
   { status: 'unpaid', title: 'Не оплачено' },
   { status: 'overdue', title: 'Просрочено' },
-  { status: 'checkedIn', title: 'Заехал — заморожен' },
+  { status: 'checkedIn', title: 'Заехал' },
   { status: 'group', title: 'Группа' },
 ] as const;
+
+type Mode =
+  | { kind: 'split'; bookingId: string; night: number | null }
+  | { kind: 'merge'; bookingId: string };
 
 interface BarView {
   container: Phaser.GameObjects.Container;
@@ -58,42 +64,58 @@ function color(hex: string): number {
   return Phaser.Display.Color.HexStringToColor(hex).color;
 }
 
-function overlaps(a: BookingState, b: BookingState): boolean {
+function overlaps(a: { from: number; to: number }, b: { from: number; to: number }): boolean {
   return a.from < b.to && b.from < a.to;
 }
 
-function nightsLabel(count: number): string {
+function actionsLabel(count: number): string {
   const lastTwo = count % 100;
   const last = count % 10;
-  if (lastTwo >= 11 && lastTwo <= 14) return 'ночей';
-  if (last === 1) return 'ночь';
-  if (last >= 2 && last <= 4) return 'ночи';
-  return 'ночей';
+  if (lastTwo >= 11 && lastTwo <= 14) return 'действий';
+  if (last === 1) return 'действие';
+  if (last >= 2 && last <= 4) return 'действия';
+  return 'действий';
 }
 
-/** Основной экран уровня: шахматка, переносы, цели и победа. */
+/** Имя файла уровня по id: l04 → level-04.json. */
+export function levelFile(levelId: string): string {
+  const number = levelId.replace(/^l/, '');
+  return `level-${number.padStart(2, '0')}.json`;
+}
+
+/** Основной экран уровня: шахматка, ходы, деньги, лояльность и звёзды. */
 export class PuzzleScene extends Phaser.Scene {
+  private levelId = 'l01';
   private state!: PuzzleState;
+  private index: LevelIndex | null = null;
+
   private staticLayer: Phaser.GameObjects.Container | null = null;
   private highlightLayer: Phaser.GameObjects.Container | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private hudLayer: Phaser.GameObjects.Container | null = null;
   private goalsLayer: Phaser.GameObjects.Container | null = null;
+  private actionLayer: Phaser.GameObjects.Container | null = null;
+
   private barViews = new Map<string, BarView>();
   private selectedId: string | null = null;
+  private mode: Mode | null = null;
   private selectionTween: Phaser.Tweens.Tween | null = null;
-  private selectionFrame: Phaser.GameObjects.Graphics | null = null;
   private activeDrag: ActiveDrag | null = null;
   private ghost: Phaser.GameObjects.Container | null = null;
   private hoverRoom: string | null = null;
   private toast: Phaser.GameObjects.Container | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private victoryOverlay: Phaser.GameObjects.Container | null = null;
+  private victoryButtons: Phaser.GameObjects.Container | null = null;
   private victoryShown = false;
   private isAnimating = false;
 
   constructor() {
     super('Puzzle');
+  }
+
+  init(data: { levelId?: string }): void {
+    this.levelId = data.levelId ?? 'l01';
   }
 
   preload(): void {
@@ -102,16 +124,21 @@ export class PuzzleScene extends Phaser.Scene {
       fontSize: '24px',
       color: UI_COLORS.ink,
     }).setOrigin(0.5);
-    this.load.json(LEVEL_KEY, `${import.meta.env.BASE_URL}levels/level-01.json`);
+    const base = import.meta.env.BASE_URL;
+    this.load.json(`level:${this.levelId}`, `${base}levels/${levelFile(this.levelId)}`);
+    this.load.json('level-index', `${base}levels/index.json`);
   }
 
   create(): void {
     this.cameras.main.setBackgroundColor(BRAND.dark);
     this.children.removeAll(true);
 
+    const index = this.cache.json.get('level-index') as LevelIndex | undefined;
+    this.index = index && Array.isArray(index.levels) ? index : null;
+
     let level: Level;
     try {
-      level = parseLevel(this.cache.json.get(LEVEL_KEY));
+      level = parseLevel(this.cache.json.get(`level:${this.levelId}`), levelFile(this.levelId));
     } catch (error: unknown) {
       this.showLevelError(error);
       return;
@@ -121,8 +148,19 @@ export class PuzzleScene extends Phaser.Scene {
     this.victoryShown = false;
     this.isAnimating = false;
     this.victoryOverlay = null;
+    this.victoryButtons = null;
+    this.selectedId = null;
+    this.mode = null;
+    this.hoverRoom = null;
+    this.barViews.clear();
+
     this.staticLayer = this.add.container(0, 0).setDepth(0);
     this.highlightLayer = this.add.container(0, 0).setDepth(10);
+    this.boardLayer = this.add.container(0, 0).setDepth(20);
+    this.hudLayer = this.add.container(0, 0).setDepth(30);
+    this.goalsLayer = this.add.container(0, 0).setDepth(40);
+    this.actionLayer = this.add.container(0, 0).setDepth(50);
+
     this.drawStatic(level);
     this.createRowInput(level);
     this.setupInput();
@@ -131,7 +169,7 @@ export class PuzzleScene extends Phaser.Scene {
   }
 
   private showLevelError(error: unknown): void {
-    const message = error instanceof Error ? error.message : 'level-01.json: неизвестная ошибка';
+    const message = error instanceof Error ? error.message : `${levelFile(this.levelId)}: неизвестная ошибка`;
     this.add.text(GAME_WIDTH / 2, 290, 'Уровень не загрузился', {
       fontFamily: FONT,
       fontSize: '34px',
@@ -146,9 +184,21 @@ export class PuzzleScene extends Phaser.Scene {
       wordWrap: { width: 820 },
     }).setOrigin(0.5);
     createButton(this, {
-      x: GAME_WIDTH / 2,
+      x: GAME_WIDTH / 2 - 110,
       y: 480,
-      width: 180,
+      width: 200,
+      height: 52,
+      label: 'К уровням',
+      fillColor: UI_COLORS.surfaceDark,
+      borderColor: UI_COLORS.inkMuted,
+      textColor: UI_COLORS.ink,
+      radius: 26,
+      onClick: () => this.scene.start('LevelSelect'),
+    });
+    createButton(this, {
+      x: GAME_WIDTH / 2 + 110,
+      y: 480,
+      width: 200,
       height: 52,
       label: 'Обновить',
       fillColor: BRAND.pink,
@@ -158,6 +208,8 @@ export class PuzzleScene extends Phaser.Scene {
     });
   }
 
+  // ── статика: шапка, сетка, легенда ──────────────────────────────────────
+
   private drawStatic(level: Level): void {
     const layer = this.staticLayer;
     if (!layer) return;
@@ -166,17 +218,18 @@ export class PuzzleScene extends Phaser.Scene {
 
     const header = this.add.graphics();
     header.fillStyle(color(UI_COLORS.line), 1);
-    header.fillRect(0, 0, GAME_WIDTH, 92);
+    header.fillRect(0, 0, GAME_WIDTH, HEADER_HEIGHT);
     layer.add(header);
-    layer.add(this.add.text(20, 16, level.title, {
+
+    layer.add(this.add.text(20, 8, level.title, {
       fontFamily: FONT,
-      fontSize: '28px',
+      fontSize: '24px',
       fontStyle: 'bold',
       color: UI_COLORS.ink,
     }));
-    layer.add(this.add.text(20, 52, `${level.rooms.length} комнат · ${level.nights} ночей`, {
+    layer.add(this.add.text(20, 40, `Уровень ${level.number} · ${level.subtitle}`, {
       fontFamily: FONT,
-      fontSize: '14px',
+      fontSize: '12px',
       color: UI_COLORS.inkMuted,
     }));
 
@@ -243,6 +296,7 @@ export class PuzzleScene extends Phaser.Scene {
     }
     grid.lineBetween(GRID_LEFT, NIGHTS_TOP, GRID_LEFT, ROWS_TOP + rowsHeight);
     layer.add(grid);
+
     this.drawLegend(level);
   }
 
@@ -255,24 +309,90 @@ export class PuzzleScene extends Phaser.Scene {
       if (!statuses.has(item.status)) continue;
       const square = this.add.graphics();
       square.fillStyle(color(BOOKING_STATUS_COLOR[item.status]), 1);
-      square.fillRoundedRect(x, 716, 12, 12, 2);
+      square.fillRoundedRect(x, LEGEND_Y + 3, 11, 11, 2);
       layer.add(square);
-      const label = this.add.text(x + 20, 713, item.title, {
-        fontFamily: FONT,
-        fontSize: '13px',
-        color: UI_COLORS.inkMuted,
-      });
-      layer.add(label);
-      x += label.width + 42;
-    }
-    layer.add(this.add.text(GOALS_X, 704,
-      'Перетащите бронь в свободный номер. Номера с подсветкой — куда можно переселить.', {
+      const label = this.add.text(x + 17, LEGEND_Y, item.title, {
         fontFamily: FONT,
         fontSize: '12px',
         color: UI_COLORS.inkMuted,
-        wordWrap: { width: GOALS_WIDTH },
-        lineSpacing: 4,
-      }));
+      });
+      layer.add(label);
+      x += label.width + 34;
+    }
+
+    const dot = this.add.graphics();
+    dot.fillStyle(color(UI_COLORS.success), 1);
+    dot.fillCircle(x + 6, LEGEND_Y + 9, 4);
+    layer.add(dot);
+    const dotLabel = this.add.text(x + 15, LEGEND_Y, 'стык выезд/заезд', {
+      fontFamily: FONT,
+      fontSize: '12px',
+      color: UI_COLORS.inkMuted,
+    });
+    layer.add(dotLabel);
+    x += dotLabel.width + 34;
+
+    const hasRisk = level.bookings.some((booking) => booking.cancelAtAction !== null);
+    if (hasRisk) {
+      const risk = this.add.graphics();
+      risk.fillStyle(color(UI_COLORS.danger), 1);
+      risk.fillCircle(x + 6, LEGEND_Y + 9, 4);
+      layer.add(risk);
+      const riskLabel = this.add.text(x + 15, LEGEND_Y, 'риск отмены', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        color: UI_COLORS.inkMuted,
+      });
+      layer.add(riskLabel);
+      x += riskLabel.width + 34;
+    }
+
+    if (level.bookings.some((booking) => booking.prepaid) || level.actions.prepayment > 0) {
+      const guard = this.add.graphics();
+      guard.fillStyle(color(UI_COLORS.success), 1);
+      guard.fillCircle(x + 6, LEGEND_Y + 9, 4);
+      guard.lineStyle(1.5, color(UI_COLORS.success), 1);
+      guard.strokeCircle(x + 6, LEGEND_Y + 9, 7);
+      layer.add(guard);
+      const guardLabel = this.add.text(x + 15, LEGEND_Y, 'предоплата', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        color: UI_COLORS.inkMuted,
+      });
+      layer.add(guardLabel);
+      x += guardLabel.width + 34;
+    }
+
+    const categoryMismatch = level.bookings.some((booking) => {
+      const room = level.rooms.find((item) => item.id === booking.room);
+      if (!room) return false;
+      return level.categories.findIndex((category) => category.id === room.category)
+        !== level.categories.findIndex((category) => category.id === booking.category);
+    });
+    if (categoryMismatch) {
+      const up = this.add.graphics();
+      up.fillStyle(color(BRAND.pink), 1);
+      up.fillRect(x, LEGEND_Y + 3, 4, 11);
+      layer.add(up);
+      const upLabel = this.add.text(x + 12, LEGEND_Y, 'апсейл', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        color: UI_COLORS.inkMuted,
+      });
+      layer.add(upLabel);
+      x += 12 + upLabel.width + 24;
+
+      const down = this.add.graphics();
+      down.fillStyle(color(UI_COLORS.danger), 1);
+      down.fillRect(x, LEGEND_Y + 3, 4, 11);
+      layer.add(down);
+      const downLabel = this.add.text(x + 12, LEGEND_Y, 'даунгрейд', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        color: UI_COLORS.inkMuted,
+      });
+      layer.add(downLabel);
+    }
   }
 
   private createRowInput(level: Level): void {
@@ -282,8 +402,20 @@ export class PuzzleScene extends Phaser.Scene {
         .setDepth(5)
         .setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => {
-        if (!this.selectedId || this.isAnimating || this.victoryShown) return;
-        this.tryMove(this.selectedId, room.id);
+        if (this.isAnimating || this.victoryShown) return;
+        if (this.mode?.kind === 'split') {
+          if (this.mode.night === null) {
+            this.showToast('Сначала выберите ночь переезда в баре брони', 'info');
+          } else {
+            this.trySplit(room.id, this.mode.night);
+          }
+          return;
+        }
+        if (this.mode?.kind === 'merge') {
+          this.showToast('Выберите вторую часть брони этого гостя', 'info');
+          return;
+        }
+        if (this.selectedId) this.tryMove(this.selectedId, room.id);
       });
     });
   }
@@ -306,7 +438,13 @@ export class PuzzleScene extends Phaser.Scene {
 
   private onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
-      this.clearSelection();
+      if (this.mode) {
+        this.mode = null;
+        this.drawHighlights();
+        this.drawActionBar();
+      } else {
+        this.clearSelection();
+      }
       return;
     }
     if (event.code === 'KeyZ' && (event.ctrlKey || event.metaKey)) {
@@ -320,35 +458,56 @@ export class PuzzleScene extends Phaser.Scene {
   }
 
   private onGlobalPointerDown(_pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
-    if (over.length === 0 && !this.victoryShown) this.clearSelection();
+    if (over.length === 0 && !this.victoryShown) {
+      if (this.mode) {
+        this.mode = null;
+        this.drawHighlights();
+        this.drawActionBar();
+      } else {
+        this.clearSelection();
+      }
+    }
   }
+
+  // ── перерисовка ─────────────────────────────────────────────────────────
 
   private refresh(): void {
     this.clearSelection();
     this.boardLayer?.destroy(true);
     this.hudLayer?.destroy(true);
     this.goalsLayer?.destroy(true);
+    this.actionLayer?.destroy(true);
     this.barViews.clear();
 
     this.boardLayer = this.add.container(0, 0).setDepth(20);
     this.hudLayer = this.add.container(0, 0).setDepth(30);
-    this.goalsLayer = this.add.container(0, 0).setDepth(30);
+    this.goalsLayer = this.add.container(0, 0).setDepth(40);
+    this.actionLayer = this.add.container(0, 0).setDepth(50);
+
     this.drawRoomsAndBars();
     this.drawHud();
     this.drawGoals();
+    this.drawActionBar();
 
     if (this.state.solved) this.showVictory();
+  }
+
+  private afterAction(): void {
+    const event = this.state.lastEvent;
+    this.refresh();
+    if (event && !this.victoryShown) this.showToast(event.message, event.tone);
   }
 
   private drawRoomsAndBars(): void {
     const layer = this.boardLayer;
     if (!layer) return;
-    const categories = new Map(this.state.level.categories.map((category) => [category.id, category.title]));
+    const level = this.state.level;
 
-    this.state.level.rooms.forEach((room, roomIndex) => {
+    level.rooms.forEach((room, roomIndex) => {
       const bookings = this.state.roomBookings(room.id);
       const roomConflict = bookings.some((booking) => this.state.conflictsFor(booking.id) > 0);
       const y = ROWS_TOP + roomIndex * ROW_HEIGHT;
+
       if (roomConflict) {
         const marker = this.add.graphics();
         marker.fillStyle(color(UI_COLORS.conflict), 1);
@@ -361,21 +520,33 @@ export class PuzzleScene extends Phaser.Scene {
         fontStyle: 'bold',
         color: roomConflict ? UI_COLORS.conflict : UI_COLORS.ink,
       }));
-      layer.add(this.add.text(32, y + 34, categories.get(room.category) ?? room.category, {
+      layer.add(this.add.text(32, y + 34, this.state.categoryTitle(room.category), {
         fontFamily: FONT,
         fontSize: '11px',
         color: UI_COLORS.inkMuted,
       }));
-      layer.add(this.add.text(32, y + 49, BED_TITLES[room.bed], {
+      layer.add(this.add.text(32, y + 49, BED_SHORT[room.bed], {
         fontFamily: FONT,
-        fontSize: '10px',
+        fontSize: '9px',
+        fontStyle: 'bold',
         color: UI_COLORS.inkMuted,
+        letterSpacing: 1,
       }));
+
       this.drawRoomBars(roomIndex, bookings, roomConflict);
+      this.drawJunctions(roomIndex, bookings);
     });
+
+    for (const cancelled of this.state.cancelled) {
+      this.drawCancelled(cancelled);
+    }
   }
 
-  private drawRoomBars(roomIndex: number, bookings: BookingState[], roomConflict: boolean): void {
+  private drawRoomBars(
+    roomIndex: number,
+    bookings: BookingState[],
+    roomConflict: boolean,
+  ): void {
     const layer = this.boardLayer;
     if (!layer) return;
     const lanes: BookingState[][] = [];
@@ -392,7 +563,7 @@ export class PuzzleScene extends Phaser.Scene {
     }
 
     const laneCount = Math.max(1, lanes.length);
-    const height = roomConflict ? Math.min(44, Math.floor((ROW_HEIGHT - 8) / laneCount) - 4) : 44;
+    const height = roomConflict ? Math.min(40, Math.floor((ROW_HEIGHT - 8) / laneCount) - 4) : 44;
     const laneStep = (ROW_HEIGHT - 8) / laneCount;
 
     for (const booking of bookings) {
@@ -407,6 +578,8 @@ export class PuzzleScene extends Phaser.Scene {
       const statusColor = color(BOOKING_STATUS_COLOR[booking.status]);
       graphics.fillStyle(statusColor, 1);
       graphics.fillRoundedRect(0, 0, width, height, 8);
+      const roomCategory = this.state.level.rooms[roomIndex]?.category ?? booking.category;
+      const diff = this.state.rankOf(roomCategory) - this.state.rankOf(booking.category);
 
       if (booking.paidUntil !== null && booking.paidUntil > booking.from && booking.paidUntil < booking.to) {
         const paidWidth = (booking.paidUntil - booking.from) * NIGHT_WIDTH;
@@ -428,35 +601,75 @@ export class PuzzleScene extends Phaser.Scene {
         graphics.lineStyle(3, color(UI_COLORS.success), 1);
         graphics.strokeRoundedRect(-1, -1, width + 2, height + 2, 9);
       }
+      const risk = this.state.riskFor(booking.id);
+      if (risk !== null) {
+        graphics.lineStyle(2, color(UI_COLORS.danger), 0.9);
+        graphics.strokeRoundedRect(1, 1, width - 2, height - 2, 7);
+      }
+      // Полоска слева: номер другой категории, чем бронь. Апсейл — розовый, даунгрейд — красный.
+      if (diff !== 0) {
+        graphics.fillStyle(color(diff > 0 ? BRAND.pink : UI_COLORS.danger), 1);
+        graphics.fillRect(1, 2, 3, height - 4);
+      }
       container.add(graphics);
 
       const fontSize = height < 36 ? 12 : 15;
-      container.add(this.add.text(10, height / 2, booking.guest, {
+      container.add(this.add.text(10, height / 2 - 2, booking.guest, {
         fontFamily: FONT,
         fontSize: `${fontSize}px`,
         fontStyle: 'bold',
         color: BRAND.text,
       }).setOrigin(0, 0.5));
+
       const nightCount = booking.to - booking.from;
-      if (height >= 36 && width >= 160) {
-        container.add(this.add.text(width - 10, 7, `${nightCount} ${nightsLabel(nightCount)}`, {
-          fontFamily: FONT,
-          fontSize: '11px',
-          color: BRAND.text,
-        }).setOrigin(1, 0));
-      }
-      if (booking.status === 'checkedIn' && nightCount >= 3) {
-        container.add(this.add.text(width - 10, height - 5, 'ЗАЕХАЛ', {
+      if (height >= 36 && width >= 120) {
+        container.add(this.add.text(width - 8, 4, `${nightCount} н`, {
           fontFamily: FONT,
           fontSize: '9px',
+          color: BRAND.text,
+        }).setOrigin(1, 0).setAlpha(0.7));
+      }
+
+      // Верхний левый угол: категория, кровать, риск.
+      const badgeParts: string[] = [];
+      if (diff > 0) badgeParts.push('↑');
+      if (diff < 0) badgeParts.push('↓');
+      if (booking.bed !== 'any') badgeParts.push(BED_SHORT[booking.bed]);
+      if (risk !== null) badgeParts.push(`РИСК ${risk}`);
+      else if (booking.prepaid) badgeParts.push('ГАРАНТ');
+      if (badgeParts.length > 0 && height >= 36 && width >= 100) {
+        container.add(this.add.text(10, 2, badgeParts.join(' · '), {
+          fontFamily: FONT,
+          fontSize: '8px',
+          fontStyle: 'bold',
+          color: BRAND.text,
+        }).setOrigin(0, 0).setAlpha(0.9));
+      }
+
+      if (booking.status === 'checkedIn' && nightCount >= 2 && width >= 150) {
+        container.add(this.add.text(width - 8, height - 4, 'ЗАЕХАЛ', {
+          fontFamily: FONT,
+          fontSize: '8px',
           fontStyle: 'bold',
           color: BRAND.text,
         }).setOrigin(1, 1).setAlpha(0.75));
+      } else if (booking.splitGroup) {
+        const part = this.splitPartLabel(booking);
+        if (part && width >= 120) {
+          container.add(this.add.text(width - 8, height - 4, part, {
+            fontFamily: FONT,
+            fontSize: '8px',
+            fontStyle: 'bold',
+            color: BRAND.text,
+          }).setOrigin(1, 1).setAlpha(0.75));
+        }
       }
 
       container.setSize(width, height);
+      // У контейнера origin 0.5, поэтому Phaser смещает локальные координаты на половину
+      // размера: hit-area начинается с (width/2, height/2), иначе кликается только левая половина бара.
       container.setInteractive({
-        hitArea: new Phaser.Geom.Rectangle(0, 0, width, height),
+        hitArea: new Phaser.Geom.Rectangle(width / 2, height / 2, width, height),
         hitAreaCallback: Phaser.Geom.Rectangle.Contains,
         useHandCursor: true,
       });
@@ -468,50 +681,156 @@ export class PuzzleScene extends Phaser.Scene {
     }
   }
 
+  /** Подпись части разделённой брони: «1/2», «2/2». */
+  private splitPartLabel(booking: BookingState): string | null {
+    if (!booking.splitGroup) return null;
+    const parts = this.state.bookings
+      .filter((item) => item.splitGroup === booking.splitGroup)
+      .sort((a, b) => a.from - b.from);
+    if (parts.length < 2) return null;
+    const index = parts.findIndex((item) => item.id === booking.id);
+    return index >= 0 ? `${index + 1}/${parts.length}` : null;
+  }
+
+  /** Точка на стыке: выезд одной брони = заезд следующей, это не конфликт. */
+  private drawJunctions(roomIndex: number, bookings: BookingState[]): void {    const layer = this.boardLayer;
+    if (!layer) return;
+    for (const first of bookings) {
+      for (const second of bookings) {
+        if (first.id === second.id || first.to !== second.from) continue;
+        const x = GRID_LEFT + (first.to - 1) * NIGHT_WIDTH;
+        const y = ROWS_TOP + roomIndex * ROW_HEIGHT + ROW_HEIGHT / 2;
+        const dot = this.add.graphics();
+        dot.fillStyle(color(BRAND.dark), 1);
+        dot.fillCircle(x, y, 5);
+        dot.fillStyle(color(UI_COLORS.success), 1);
+        dot.fillCircle(x, y, 3.5);
+        layer.add(dot);
+      }
+    }
+  }
+
+  private drawCancelled(cancelled: CancelledBooking): void {
+    const layer = this.boardLayer;
+    if (!layer) return;
+    const roomIndex = this.state.level.rooms.findIndex((room) => room.id === cancelled.room);
+    if (roomIndex < 0) return;
+    const x = GRID_LEFT + (cancelled.from - 1) * NIGHT_WIDTH + 3;
+    const width = (cancelled.to - cancelled.from) * NIGHT_WIDTH - 6;
+    const y = ROWS_TOP + roomIndex * ROW_HEIGHT + 11;
+    const graphics = this.add.graphics();
+    graphics.fillStyle(0x000000, 0.35);
+    graphics.fillRoundedRect(x, y, width, 44, 8);
+    graphics.lineStyle(1.5, color(UI_COLORS.danger), 0.9);
+    graphics.strokeRoundedRect(x, y, width, 44, 8);
+    layer.add(graphics);
+    layer.add(this.add.text(x + width / 2, y + 22, 'ОТМЕНЕНА', {
+      fontFamily: FONT,
+      fontSize: '10px',
+      fontStyle: 'bold',
+      color: UI_COLORS.danger,
+    }).setOrigin(0.5));
+  }
+
   private drawHud(): void {
     const layer = this.hudLayer;
     if (!layer) return;
-    layer.add(this.add.text(1260, 26, `Действия ${this.state.usedActions} / ${this.state.level.actions.total}`, {
-      fontFamily: FONT,
-      fontSize: '20px',
-      fontStyle: 'bold',
-      color: UI_COLORS.ink,
-    }).setOrigin(1, 0));
+    const rating = this.state.rating;
 
-    const undo = createButton(this, {
-      x: 1120 - 65,
-      y: 68,
-      width: 130,
-      height: 32,
+    this.drawChip(layer, 330, 'ВЫРУЧКА', `${formatMoney(rating.revenue)} / ${formatMoney(rating.revenueTarget)}`,
+      rating.revenue >= rating.revenueTarget ? UI_COLORS.success : UI_COLORS.ink);
+    this.drawChip(layer, 540, 'ЛОЯЛЬНОСТЬ', `${rating.loyalty} / ${rating.loyaltyMin}`,
+      rating.loyalty >= rating.loyaltyMin ? UI_COLORS.success : UI_COLORS.danger);
+    this.drawChip(layer, 670, 'ДЕЙСТВИЯ', `${this.state.usedActions} / ${this.state.level.actions.total}`,
+      this.state.actionsLeft > 0 ? UI_COLORS.ink : UI_COLORS.danger);
+    if (this.state.level.actions.prepayment > 0) {
+      this.drawChip(layer, 810, 'ПРЕДОПЛАТЫ', `${this.state.prepaymentsLeft} / ${this.state.level.actions.prepayment}`,
+        this.state.prepaymentsLeft > 0 ? UI_COLORS.ink : UI_COLORS.inkMuted);
+    }
+
+    const risk = this.state.activeRisk();
+    if (risk) {
+      layer.add(this.add.text(20, 64,
+        `Риск: бронь ${risk.guest} отменится через ${risk.actionsLeft} ${actionsLabel(risk.actionsLeft)}`,
+        {
+          fontFamily: FONT,
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: UI_COLORS.danger,
+        }));
+    }
+
+    const levelsButton = createButton(this, {
+      x: 950,
+      y: 70,
+      width: 100,
+      height: 28,
+      label: 'Уровни',
+      fillColor: UI_COLORS.surfaceDark,
+      borderColor: UI_COLORS.inkMuted,
+      textColor: UI_COLORS.ink,
+      fontSize: 13,
+      radius: 8,
+      onClick: () => this.scene.start('LevelSelect'),
+    });
+    layer.add(levelsButton.container);
+
+    const undoMove = createButton(this, {
+      x: 1065,
+      y: 70,
+      width: 110,
+      height: 28,
       label: 'Отменить',
       fillColor: UI_COLORS.surfaceDark,
       borderColor: UI_COLORS.inkMuted,
       textColor: UI_COLORS.ink,
-      fontSize: 14,
+      fontSize: 13,
       radius: 8,
       onClick: () => {
         if (!this.isAnimating && !this.victoryShown && this.state.undo()) this.refresh();
       },
     });
-    undo.setEnabled(this.state.canUndo() && !this.victoryShown);
-    layer.add(undo.container);
+    undoMove.setEnabled(this.state.canUndo() && !this.victoryShown);
+    layer.add(undoMove.container);
 
     const restart = createButton(this, {
-      x: 1260 - 60,
-      y: 68,
+      x: 1195,
+      y: 70,
       width: 120,
-      height: 32,
+      height: 28,
       label: 'Заново',
       fillColor: UI_COLORS.surfaceDark,
       borderColor: UI_COLORS.inkMuted,
       textColor: UI_COLORS.ink,
-      fontSize: 14,
+      fontSize: 13,
       radius: 8,
       onClick: () => {
         if (!this.isAnimating) this.restartLevel();
       },
     });
     layer.add(restart.container);
+  }
+
+  private drawChip(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    label: string,
+    value: string,
+    valueColor: string,
+  ): void {
+    layer.add(this.add.text(x, 4, label, {
+      fontFamily: FONT,
+      fontSize: '9px',
+      fontStyle: 'bold',
+      color: UI_COLORS.inkMuted,
+      letterSpacing: 1.4,
+    }));
+    layer.add(this.add.text(x, 17, value, {
+      fontFamily: FONT,
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: valueColor,
+    }));
   }
 
   private drawGoals(): void {
@@ -523,120 +842,450 @@ export class PuzzleScene extends Phaser.Scene {
     panel.lineStyle(1, color(UI_COLORS.line), 1);
     panel.strokeRoundedRect(GOALS_X, NIGHTS_TOP, GOALS_WIDTH, GRID_BOTTOM - NIGHTS_TOP, 12);
     layer.add(panel);
-    layer.add(this.add.text(GOALS_X + 20, NIGHTS_TOP + 20, 'ЦЕЛИ', {
+    layer.add(this.add.text(GOALS_X + 20, NIGHTS_TOP + 16, 'ЦЕЛИ', {
       fontFamily: FONT,
-      fontSize: '13px',
+      fontSize: '12px',
       fontStyle: 'bold',
       color: UI_COLORS.inkMuted,
       letterSpacing: 2,
     }));
 
     const goals = this.state.goals();
-    goals.forEach((goal, index) => {
-      const y = NIGHTS_TOP + 62 + index * 82;
+    const rowHeight = goals.length > 3 ? 54 : 60;
+    let y = NIGHTS_TOP + 44;
+    goals.forEach((goal) => {
       const icon = this.add.graphics();
       if (goal.done) {
         icon.fillStyle(color(UI_COLORS.success), 1);
-        icon.fillCircle(GOALS_X + 28, y + 9, 9);
+        icon.fillCircle(GOALS_X + 27, y + 9, 9);
         icon.lineStyle(2, color(BRAND.text), 1);
-        icon.lineBetween(GOALS_X + 23, y + 9, GOALS_X + 27, y + 13);
-        icon.lineBetween(GOALS_X + 27, y + 13, GOALS_X + 34, y + 4);
+        icon.lineBetween(GOALS_X + 22, y + 9, GOALS_X + 26, y + 13);
+        icon.lineBetween(GOALS_X + 26, y + 13, GOALS_X + 33, y + 4);
       } else {
         icon.lineStyle(1.5, color(UI_COLORS.inkMuted), 1);
-        icon.strokeCircle(GOALS_X + 28, y + 9, 9);
+        icon.strokeCircle(GOALS_X + 27, y + 9, 9);
       }
       layer.add(icon);
-      layer.add(this.add.text(GOALS_X + 48, y - 2, goal.title, {
+      layer.add(this.add.text(GOALS_X + 46, y - 2, goal.title, {
         fontFamily: FONT,
-        fontSize: '16px',
+        fontSize: '14px',
         fontStyle: 'bold',
         color: UI_COLORS.ink,
       }));
-      layer.add(this.add.text(GOALS_X + 48, y + 25, goal.detail, {
+      layer.add(this.add.text(GOALS_X + 46, y + 19, goal.detail, {
         fontFamily: FONT,
-        fontSize: '12px',
-        color: UI_COLORS.inkMuted,
+        fontSize: '11px',
+        color: goal.done ? UI_COLORS.success : UI_COLORS.inkMuted,
+        wordWrap: { width: GOALS_WIDTH - 66 },
       }));
+      y += rowHeight;
     });
 
-    const dividerY = NIGHTS_TOP + 70 + goals.length * 82;
     panel.lineStyle(1, color(UI_COLORS.line), 1);
-    panel.lineBetween(GOALS_X + 20, dividerY, GOALS_X + GOALS_WIDTH - 20, dividerY);
-    layer.add(this.add.text(GOALS_X + 20, dividerY + 20, 'ДЕЙСТВИЯ', {
+    panel.lineBetween(GOALS_X + 20, y + 4, GOALS_X + GOALS_WIDTH - 20, y + 4);
+
+    // Звёзды: условие каждой видно прямо в панели.
+    const rating = this.state.rating;
+    const starY = y + 20;
+    layer.add(this.add.text(GOALS_X + 20, starY + 12, 'ЗВЁЗДЫ', {
       fontFamily: FONT,
-      fontSize: '12px',
+      fontSize: '10px',
       fontStyle: 'bold',
       color: UI_COLORS.inkMuted,
       letterSpacing: 1.5,
     }));
-    layer.add(this.add.text(GOALS_X + 20, dividerY + 45,
-      `${this.state.usedActions} / ${this.state.level.actions.total}`, {
+    const stars = [
+      { filled: rating.completed, caption: 'пройден' },
+      { filled: rating.completed && rating.starRevenue, caption: 'выручка' },
+      { filled: rating.completed && rating.starLoyalty, caption: 'лояльность' },
+    ];
+    stars.forEach((star, index) => {
+      const starX = GOALS_X + 34 + index * 46;
+      layer.add(this.add.text(starX, starY + 28, '★', {
         fontFamily: FONT,
-        fontSize: '34px',
-        fontStyle: 'bold',
-        color: UI_COLORS.ink,
-      }));
-    layer.add(this.add.text(GOALS_X + 20, dividerY + 88, 'потрачено', {
+        fontSize: '28px',
+        color: star.filled ? BRAND.pink : UI_COLORS.line,
+      }).setOrigin(0.5).setShadow(0, 0, BRAND.pink, star.filled ? 12 : 0, false, true));
+      layer.add(this.add.text(starX, starY + 50, star.caption, {
+        fontFamily: FONT,
+        fontSize: '9px',
+        color: star.filled ? UI_COLORS.ink : UI_COLORS.inkMuted,
+      }).setOrigin(0.5, 0));
+    });
+
+    const rulesY = starY + 70;
+    panel.lineBetween(GOALS_X + 20, rulesY, GOALS_X + GOALS_WIDTH - 20, rulesY);
+    layer.add(this.add.text(GOALS_X + 20, rulesY + 12, 'ПРАВИЛА', {
       fontFamily: FONT,
-      fontSize: '12px',
+      fontSize: '10px',
+      fontStyle: 'bold',
       color: UI_COLORS.inkMuted,
+      letterSpacing: 1.5,
     }));
-    layer.add(this.add.text(GOALS_X + 20, dividerY + 124,
-      'Розовая обводка — брони пересекаются по ночам. Номер с розовой полосой — в нём конфликт.', {
-        fontFamily: FONT,
-        fontSize: '12px',
-        color: UI_COLORS.inkMuted,
-        wordWrap: { width: GOALS_WIDTH - 40 },
-        lineSpacing: 4,
-      }));
-    layer.add(this.add.text(GOALS_X + 20, GRID_BOTTOM - 78,
-      'Перенос — 1 действие.\nЗаехавшие брони заморожены.', {
-        fontFamily: FONT,
-        fontSize: '12px',
-        color: UI_COLORS.inkMuted,
-        wordWrap: { width: GOALS_WIDTH - 40 },
-        lineSpacing: 4,
-      }));
+
+    const lines: string[] = [];
+    if (this.state.level.bookings.some((booking) => booking.bed !== 'any')) {
+      lines.push('Кровать: ДВ — двуспальная, 2К — две, ТФ — подходит всем.');
+    }
+    lines.push('Смена категории: апсейл отдаёт номер дороже тарифа гостя и снижает выручку.');
+    lines.push('Сплит и склейка — по 1 действию. Стык выезд/заезд — не переселение.');
+    if (this.state.level.actions.prepayment > 0) {
+      lines.push('Предоплата снимает риск отмены: пул предоплат ограничен.');
+    }
+    if (this.state.level.bookings.some((booking) => booking.cancelAtAction !== null)) {
+      lines.push('Просроченная бронь отменяется сама — следите за счётчиком риска.');
+    }
+    lines.push('Лояльность: отмена −20, сплит −10, даунгрейд −5, предоплата −5.');
+    layer.add(this.add.text(GOALS_X + 20, rulesY + 30, lines.join('\n'), {
+      fontFamily: FONT,
+      fontSize: '11px',
+      color: UI_COLORS.inkMuted,
+      wordWrap: { width: GOALS_WIDTH - 40 },
+      lineSpacing: 5,
+    }));
   }
+
+  private drawActionBar(): void {
+    const layer = this.actionLayer;
+    if (!layer) return;
+    if (this.victoryShown) return;
+
+    if (!this.selectedId || !this.state.booking(this.selectedId)) {
+      layer.add(this.add.text(FIELD_LEFT + 8, ACTION_Y + 16,
+        'Выберите бронь на поле: перенос, апгрейд, сплит, склейка или предоплата.', {
+          fontFamily: FONT,
+          fontSize: '12px',
+          color: UI_COLORS.inkMuted,
+        }));
+      return;
+    }
+
+    const booking = this.state.booking(this.selectedId);
+    if (!booking) return;
+    const panel = this.add.graphics();
+    panel.fillStyle(color(UI_COLORS.surfaceDark), 1);
+    panel.fillRoundedRect(FIELD_LEFT, ACTION_Y, GAME_WIDTH - FIELD_LEFT * 2, ACTION_HEIGHT, 10);
+    panel.lineStyle(1, color(UI_COLORS.line), 1);
+    panel.strokeRoundedRect(FIELD_LEFT, ACTION_Y, GAME_WIDTH - FIELD_LEFT * 2, ACTION_HEIGHT, 10);
+    layer.add(panel);
+
+    const nightCount = booking.to - booking.from;
+    const bookedTitle = this.state.categoryTitle(booking.category);
+    const roomCategoryId = this.state.room(booking.room)?.category ?? booking.category;
+    const categoryText = roomCategoryId === booking.category
+      ? bookedTitle
+      : `${bookedTitle} → ${this.state.categoryTitle(roomCategoryId)}`;
+    const head = `${booking.guest} · ${booking.room} · ${nightsText(nightCount)} · ${categoryText}`;
+    layer.add(this.add.text(FIELD_LEFT + 18, ACTION_Y + 7, head, {
+      fontFamily: FONT,
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: UI_COLORS.ink,
+    }));
+
+    const preview = this.actionPreview(booking);
+    layer.add(this.add.text(FIELD_LEFT + 18, ACTION_Y + 26, preview.text, {
+      fontFamily: FONT,
+      fontSize: '11px',
+      color: preview.color,
+      wordWrap: { width: 620 },
+    }));
+
+    if (this.mode) {
+      const cancelMode = createButton(this, {
+        x: 1170,
+        y: ACTION_Y + ACTION_HEIGHT / 2,
+        width: 160,
+        height: 30,
+        label: 'Отменить режим',
+        fillColor: UI_COLORS.surfaceDark,
+        borderColor: UI_COLORS.inkMuted,
+        textColor: UI_COLORS.ink,
+        fontSize: 12,
+        radius: 8,
+        onClick: () => {
+          this.mode = null;
+          this.drawHighlights();
+          this.drawActionBar();
+        },
+      });
+      layer.add(cancelMode.container);
+      return;
+    }
+
+    const buttons: Array<{ label: string; enabled: boolean; onClick: () => void }> = [];
+    const split = this.state.canSplit(booking.id);
+    buttons.push({
+      label: 'Сплит',
+      enabled: split.ok,
+      onClick: () => {
+        this.mode = { kind: 'split', bookingId: booking.id, night: null };
+        this.drawHighlights();
+        this.drawActionBar();
+        this.showToast(split.ok
+          ? 'Сплит: кликните по ночи в баре — с неё гость переедет'
+          : (split.reason ?? 'Сплит недоступен'), split.ok ? 'info' : 'bad');
+      },
+    });
+
+    const candidates = this.state.mergeCandidates(booking.id);
+    const mergeable = candidates.some((candidate) => this.state.canMerge(booking.id, candidate.id).ok);
+    buttons.push({
+      label: 'Склейка',
+      enabled: mergeable,
+      onClick: () => {
+        this.mode = { kind: 'merge', bookingId: booking.id };
+        this.drawHighlights();
+        this.drawActionBar();
+        this.showToast(candidates.length > 0
+          ? 'Склейка: выберите вторую часть брони этого гостя'
+          : 'Нет второй части подряд у этого гостя', candidates.length > 0 ? 'info' : 'bad');
+      },
+    });
+
+    if (booking.status === 'unpaid' || booking.status === 'overdue' || booking.prepaid) {
+      const prepay = this.state.canPrepay(booking.id);
+      buttons.push({
+        label: 'Предоплата',
+        enabled: prepay.ok,
+        onClick: () => {
+          const result = this.state.prepay(booking.id);
+          if (!result.ok) {
+            this.showToast(result.reason ?? 'Предоплата недоступна', 'bad');
+            return;
+          }
+          this.afterAction();
+        },
+      });
+    }
+
+    buttons.push({
+      label: 'Снять',
+      enabled: true,
+      onClick: () => this.clearSelection(),
+    });
+
+    let x = GAME_WIDTH - FIELD_LEFT - 60;
+    for (let index = buttons.length - 1; index >= 0; index -= 1) {
+      const button = buttons[index];
+      if (!button) continue;
+      const handle = createButton(this, {
+        x,
+        y: ACTION_Y + ACTION_HEIGHT / 2,
+        width: 108,
+        height: 30,
+        label: button.label,
+        fillColor: UI_COLORS.surfaceDark,
+        borderColor: UI_COLORS.inkMuted,
+        textColor: UI_COLORS.ink,
+        fontSize: 12,
+        radius: 8,
+        onClick: button.onClick,
+      });
+      handle.setEnabled(button.enabled);
+      layer.add(handle.container);
+      x -= 116;
+    }
+  }
+
+  private actionPreview(booking: BookingState): { text: string; color: string } {
+    if (this.mode?.kind === 'split') {
+      if (this.mode.night === null) {
+        return { text: 'Ночь переезда: кликните по ночи внутри бара — там гость сменит номер.', color: UI_COLORS.ink };
+      }
+      return {
+        text: `Переезд с ночи ${this.mode.night}: выберите номер для второй части (1 действие).`,
+        color: UI_COLORS.success,
+      };
+    }
+    if (this.mode?.kind === 'merge') {
+      return { text: 'Выберите вторую часть брони этого гостя — они склеятся в одну.', color: UI_COLORS.ink };
+    }
+    if (this.hoverRoom) {
+      const estimate = this.state.estimateMove(booking.id, this.hoverRoom);
+      if (!estimate.ok) {
+        return { text: estimate.reason ?? 'Перенос невозможен', color: UI_COLORS.danger };
+      }
+      const note = this.state.upgradeNote(booking.id, this.hoverRoom);
+      return {
+        text: `${this.state.describeMove(booking.id, this.hoverRoom)}${note ? `. ${note}` : ''}`,
+        color: estimate.kind === 'upgrade' ? UI_COLORS.danger : UI_COLORS.success,
+      };
+    }
+    return {
+      text: 'Выберите номер для переноса. Смена категории пересчитывает выручку.',
+      color: UI_COLORS.inkMuted,
+    };
+  }
+
+  // ── подсветка допустимых комнат ─────────────────────────────────────────
+
+  private drawHighlights(): void {
+    const layer = this.highlightLayer;
+    if (!layer) return;
+    layer.removeAll(true);
+    if (!this.selectedId) return;
+    const booking = this.state.booking(this.selectedId);
+    if (!booking) return;
+
+    const mode = this.mode;
+    const pickNight = mode?.kind === 'split' && mode.night === null;
+    const targetNight = mode?.kind === 'split' ? mode.night : null;
+
+    const graphics = this.add.graphics();
+    this.state.level.rooms.forEach((room, index) => {
+      const y = ROWS_TOP + index * ROW_HEIGHT;
+      const allowed = targetNight !== null
+        ? this.state.canSplitTo(booking.id, targetNight, room.id).ok
+        : mode === null
+          ? this.state.canMove(booking.id, room.id).ok
+          : false;
+      if (allowed && !pickNight) {
+        graphics.fillStyle(color(UI_COLORS.success), 0.08);
+        graphics.fillRect(GRID_LEFT, y, GRID_RIGHT - GRID_LEFT, ROW_HEIGHT);
+        graphics.fillStyle(color(UI_COLORS.success), 0.16);
+        graphics.fillRect(FIELD_LEFT, y, ROOM_COLUMN_WIDTH, ROW_HEIGHT);
+        graphics.fillStyle(color(UI_COLORS.success), 0.9);
+        graphics.fillRect(FIELD_LEFT, y, 3, ROW_HEIGHT);
+      } else if (!pickNight) {
+        graphics.fillStyle(0x000000, 0.3);
+        graphics.fillRect(GRID_LEFT, y, GRID_RIGHT - GRID_LEFT, ROW_HEIGHT);
+        graphics.fillRect(FIELD_LEFT, y, ROOM_COLUMN_WIDTH, ROW_HEIGHT);
+      }
+    });
+
+    if (this.hoverRoom && mode === null) {
+      const index = this.state.level.rooms.findIndex((room) => room.id === this.hoverRoom);
+      if (index >= 0) {
+        graphics.lineStyle(2, color(UI_COLORS.success), 0.85);
+        graphics.strokeRect(FIELD_LEFT + 1, ROWS_TOP + index * ROW_HEIGHT + 1, FIELD_WIDTH - 2, ROW_HEIGHT - 2);
+      }
+    }
+    layer.add(graphics);
+
+    // Красная метка на комнатах, куда не пускает кровать.
+    const roomLabels = this.add.container(0, 0);
+    const requestedBed = booking.bed;
+    if (requestedBed !== 'any') {
+      this.state.level.rooms.forEach((room, index) => {
+        if (bedFits(room.bed, requestedBed)) return;
+        const y = ROWS_TOP + index * ROW_HEIGHT + ROW_HEIGHT / 2 - 7;
+        const badge = this.add.graphics();
+        badge.fillStyle(color(UI_COLORS.danger), 0.95);
+        badge.fillRoundedRect(GRID_LEFT - 32, y, 26, 14, 4);
+        roomLabels.add(badge);
+        roomLabels.add(this.add.text(GRID_LEFT - 19, y + 7, BED_SHORT[room.bed], {
+          fontFamily: FONT,
+          fontSize: '9px',
+          fontStyle: 'bold',
+          color: BRAND.text,
+        }).setOrigin(0.5));
+      });
+    }
+    layer.add(roomLabels);
+
+    // Точки-границы для сплита.
+    if (pickNight) {
+      const bar = this.barViews.get(booking.id);
+      const ticks = this.add.graphics();
+      for (let night = booking.from + 1; night < booking.to; night += 1) {
+        const x = GRID_LEFT + (night - 1) * NIGHT_WIDTH;
+        ticks.lineStyle(2, color(UI_COLORS.success), 0.9);
+        ticks.lineBetween(x, bar?.container.y ?? ROWS_TOP, x, (bar?.container.y ?? ROWS_TOP) + (bar?.height ?? 44));
+        layer.add(this.add.text(x, (bar?.container.y ?? ROWS_TOP) - 12, `${night}`, {
+          fontFamily: FONT,
+          fontSize: '10px',
+          fontStyle: 'bold',
+          color: UI_COLORS.success,
+        }).setOrigin(0.5));
+      }
+      layer.add(ticks);
+    }
+
+    // Подсветка второй части при склейке.
+    if (mode?.kind === 'merge') {
+      const candidates = this.state.mergeCandidates(mode.bookingId);
+      for (const candidate of candidates) {
+        const view = this.barViews.get(candidate.id);
+        if (!view) continue;
+        const frame = this.add.graphics();
+        frame.lineStyle(3, color(UI_COLORS.success), 1);
+        frame.strokeRoundedRect(view.container.x - 2, view.container.y - 2, view.width + 4, view.height + 4, 10);
+        layer.add(frame);
+      }
+    }
+
+    if (this.selectedId) {
+      const view = this.barViews.get(this.selectedId);
+      if (view && !this.selectionTween) {
+        this.startSelectionPulse(view.container);
+      }
+    }
+  }
+
+  private startSelectionPulse(container: Phaser.GameObjects.Container): void {
+    this.selectionTween = this.tweens.add({
+      targets: container,
+      alpha: { from: 1, to: 0.72 },
+      duration: 420,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  // ── ввод ────────────────────────────────────────────────────────────────
 
   private onBookingPointerDown(bookingId: string, pointer: Phaser.Input.Pointer): void {
     if (this.isAnimating || this.victoryShown) return;
     const booking = this.state.booking(bookingId);
     if (!booking) return;
+
+    if (this.mode?.kind === 'merge') {
+      if (this.mode.bookingId === bookingId) {
+        this.showToast('Выберите другую бронь этого же гостя', 'info');
+        return;
+      }
+      const result = this.state.merge(this.mode.bookingId, bookingId);
+      if (!result.ok) {
+        this.showToast(result.reason ?? 'Склейка невозможна', 'bad');
+        return;
+      }
+      this.afterAction();
+      return;
+    }
+
+    if (this.mode?.kind === 'split') {
+      if (bookingId !== this.mode.bookingId) {
+        this.showToast('Сначала выберите ночь переезда в баре этой брони', 'bad');
+        return;
+      }
+      const view = this.barViews.get(bookingId);
+      if (!view) return;
+      const offset = pointer.x - view.container.x;
+      const index = Math.floor(offset / NIGHT_WIDTH);
+      const night = Phaser.Math.Clamp(booking.from + index, booking.from + 1, booking.to - 1);
+      this.mode = { kind: 'split', bookingId, night };
+      this.drawHighlights();
+      this.drawActionBar();
+      return;
+    }
+
     if (booking.status === 'checkedIn') {
-      this.showToast('Гость уже заехал — бронь заморожена');
+      this.showToast('Гость уже заехал — бронь заморожена', 'bad');
       return;
     }
     if (this.state.actionsLeft === 0) {
-      this.showToast('Действия закончились — отмените ход или начните заново');
+      this.showToast('Действия закончились — отмените ход или начните заново', 'bad');
       return;
     }
 
     if (this.selectedId !== bookingId) {
       this.clearSelection();
       this.selectedId = bookingId;
-      const view = this.barViews.get(bookingId);
-      if (view) {
-        this.selectionFrame = this.add.graphics().setDepth(25);
-        this.selectionFrame.lineStyle(3, color(UI_COLORS.success), 1);
-        this.selectionFrame.strokeRoundedRect(
-          view.container.x - 1,
-          view.container.y - 1,
-          view.width + 2,
-          view.height + 2,
-          9,
-        );
-        this.selectionTween = this.tweens.add({
-          targets: view.container,
-          alpha: { from: 1, to: 0.72 },
-          duration: 420,
-          yoyo: true,
-          repeat: -1,
-          ease: 'Sine.easeInOut',
-        });
-      }
+      this.drawHighlights();
+      this.drawActionBar();
     }
-    this.drawHighlights();
     this.activeDrag = {
       bookingId,
       pointerId: pointer.id,
@@ -648,22 +1297,31 @@ export class PuzzleScene extends Phaser.Scene {
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
     const drag = this.activeDrag;
-    if (!drag || drag.pointerId !== pointer.id || this.isAnimating) return;
-    const distance = Math.hypot(pointer.x - drag.startX, pointer.y - drag.startY);
-    if (!drag.dragging && distance >= 8) {
-      drag.dragging = true;
-      this.createGhost(drag.bookingId);
-    }
-    if (!drag.dragging) return;
+    if (drag) {
+      if (drag.pointerId !== pointer.id || this.isAnimating) return;
+      const distance = Math.hypot(pointer.x - drag.startX, pointer.y - drag.startY);
+      if (!drag.dragging && distance >= 8) {
+        drag.dragging = true;
+        this.createGhost(drag.bookingId);
+        if (this.selectedId) this.drawActionBar();
+      }
+      if (!drag.dragging) return;
 
-    const view = this.barViews.get(drag.bookingId);
-    if (this.ghost && view) {
-      this.ghost.setPosition(pointer.x - view.width / 2, pointer.y - view.height / 2);
+      const view = this.barViews.get(drag.bookingId);
+      if (this.ghost && view) {
+        this.ghost.setPosition(pointer.x - view.width / 2, pointer.y - view.height / 2);
+      }
     }
+
     const room = this.roomAt(pointer.x, pointer.y)?.id ?? null;
     if (room !== this.hoverRoom) {
       this.hoverRoom = room;
-      this.drawHighlights();
+      if (this.selectedId && !this.mode) {
+        this.drawHighlights();
+        this.drawActionBar();
+      } else if (this.selectedId) {
+        this.drawActionBar();
+      }
     }
   }
 
@@ -672,9 +1330,11 @@ export class PuzzleScene extends Phaser.Scene {
     if (!drag || drag.pointerId !== pointer.id) return;
     this.activeDrag = null;
     if (!drag.dragging) return;
+    this.ghost?.destroy(true);
+    this.ghost = null;
     const room = this.roomAt(pointer.x, pointer.y);
     if (!room) {
-      this.clearSelection();
+      this.drawActionBar();
       return;
     }
     this.tryMove(drag.bookingId, room.id);
@@ -701,39 +1361,7 @@ export class PuzzleScene extends Phaser.Scene {
     this.ghost = ghost;
   }
 
-  private drawHighlights(): void {
-    const layer = this.highlightLayer;
-    if (!layer) return;
-    layer.removeAll(true);
-    if (!this.selectedId) return;
-    const graphics = this.add.graphics();
-    this.state.level.rooms.forEach((room, index) => {
-      const y = ROWS_TOP + index * ROW_HEIGHT;
-      const allowed = this.state.canMove(this.selectedId ?? '', room.id).ok;
-      if (allowed) {
-        graphics.fillStyle(color(UI_COLORS.success), 0.08);
-        graphics.fillRect(GRID_LEFT, y, GRID_RIGHT - GRID_LEFT, ROW_HEIGHT);
-        graphics.fillStyle(color(UI_COLORS.success), 0.16);
-        graphics.fillRect(FIELD_LEFT, y, ROOM_COLUMN_WIDTH, ROW_HEIGHT);
-        graphics.fillStyle(color(UI_COLORS.success), 0.9);
-        graphics.fillRect(FIELD_LEFT, y, 3, ROW_HEIGHT);
-      } else {
-        graphics.fillStyle(0x000000, 0.3);
-        graphics.fillRect(GRID_LEFT, y, GRID_RIGHT - GRID_LEFT, ROW_HEIGHT);
-        graphics.fillRect(FIELD_LEFT, y, ROOM_COLUMN_WIDTH, ROW_HEIGHT);
-      }
-    });
-    if (this.hoverRoom) {
-      const index = this.state.level.rooms.findIndex((room) => room.id === this.hoverRoom);
-      if (index >= 0) {
-        graphics.lineStyle(2, color(UI_COLORS.success), 0.85);
-        graphics.strokeRect(FIELD_LEFT + 1, ROWS_TOP + index * ROW_HEIGHT + 1, FIELD_WIDTH - 2, ROW_HEIGHT - 2);
-      }
-    }
-    layer.add(graphics);
-  }
-
-  private roomAt(x: number, y: number): Room | null {
+  private roomAt(x: number, y: number): { id: string } | null {
     if (x < FIELD_LEFT || x > GRID_RIGHT || y < ROWS_TOP || y >= GRID_BOTTOM) return null;
     const index = Math.floor((y - ROWS_TOP) / ROW_HEIGHT);
     return this.state.level.rooms[index] ?? null;
@@ -742,14 +1370,12 @@ export class PuzzleScene extends Phaser.Scene {
   private tryMove(bookingId: string, roomId: string): void {
     const check = this.state.canMove(bookingId, roomId);
     if (!check.ok) {
-      this.showToast(check.reason ?? 'Перенос невозможен');
-      this.clearSelection();
+      this.showToast(check.reason ?? 'Перенос невозможен', 'bad');
       return;
     }
     const result = this.state.move(bookingId, roomId);
     if (!result.ok) {
-      this.showToast(result.reason ?? 'Перенос невозможен');
-      this.clearSelection();
+      this.showToast(result.reason ?? 'Перенос невозможен', 'bad');
       return;
     }
 
@@ -757,7 +1383,7 @@ export class PuzzleScene extends Phaser.Scene {
     const booking = this.state.booking(bookingId);
     const roomIndex = this.state.level.rooms.findIndex((room) => room.id === roomId);
     if (!view || !booking || roomIndex < 0) {
-      this.refresh();
+      this.afterAction();
       return;
     }
     const targetX = GRID_LEFT + (booking.from - 1) * NIGHT_WIDTH + 3;
@@ -772,26 +1398,38 @@ export class PuzzleScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
       onComplete: () => {
         this.isAnimating = false;
-        this.refresh();
+        this.afterAction();
       },
     });
+  }
+
+  private trySplit(roomId: string, night: number): void {
+    const mode = this.mode;
+    if (mode?.kind !== 'split') return;
+    const result = this.state.split(mode.bookingId, night, roomId);
+    if (!result.ok) {
+      this.showToast(result.reason ?? 'Сплит невозможен', 'bad');
+      return;
+    }
+    this.mode = null;
+    this.afterAction();
   }
 
   private clearSelection(): void {
     this.selectionTween?.stop();
     this.selectionTween = null;
-    this.selectionFrame?.destroy();
-    this.selectionFrame = null;
     if (this.selectedId) {
       const view = this.barViews.get(this.selectedId);
       view?.container.setAlpha(1);
     }
     this.selectedId = null;
+    this.mode = null;
     this.activeDrag = null;
     this.hoverRoom = null;
     this.ghost?.destroy(true);
     this.ghost = null;
     this.highlightLayer?.removeAll(true);
+    this.drawActionBar();
   }
 
   private restartLevel(): void {
@@ -801,27 +1439,30 @@ export class PuzzleScene extends Phaser.Scene {
     this.refresh();
   }
 
-  private showToast(message: string): void {
+  // ── тосты и итог ────────────────────────────────────────────────────────
+
+  private showToast(message: string, tone: 'good' | 'bad' | 'info' = 'info'): void {
     this.toastTimer?.remove(false);
     this.toast?.destroy(true);
-    const toast = this.add.container(GAME_WIDTH / 2, 660).setDepth(2000);
+    const toast = this.add.container(GAME_WIDTH / 2, LEGEND_Y + 10).setDepth(2000);
     const text = this.add.text(0, 0, message, {
       fontFamily: FONT,
-      fontSize: '15px',
+      fontSize: '14px',
       color: UI_COLORS.ink,
       align: 'center',
-      wordWrap: { width: 820 },
+      wordWrap: { width: 860 },
     }).setOrigin(0.5);
-    const width = Math.max(220, Math.min(880, text.width + 44));
-    const height = Math.max(44, text.height + 20);
+    const width = Math.max(240, Math.min(900, text.width + 44));
+    const height = Math.max(40, text.height + 18);
     const background = this.add.graphics();
-    background.fillStyle(color(UI_COLORS.toast), 1);
+    background.fillStyle(color(UI_COLORS.toast), 0.98);
     background.fillRoundedRect(-width / 2, -height / 2, width, height, height / 2);
-    background.lineStyle(1.5, color(BRAND.pink), 1);
+    const border = tone === 'good' ? UI_COLORS.success : tone === 'bad' ? UI_COLORS.danger : BRAND.pink;
+    background.lineStyle(1.5, color(border), 1);
     background.strokeRoundedRect(-width / 2, -height / 2, width, height, height / 2);
     toast.add([background, text]);
     this.toast = toast;
-    this.toastTimer = this.time.delayedCall(1800, () => {
+    this.toastTimer = this.time.delayedCall(2100, () => {
       if (this.toast === toast) {
         toast.destroy(true);
         this.toast = null;
@@ -830,90 +1471,172 @@ export class PuzzleScene extends Phaser.Scene {
     });
   }
 
+  private nextLevelId(): string | null {
+    const entries = this.index?.levels ?? [];
+    const position = entries.findIndex((entry) => entry.id === this.state.level.id);
+    if (position < 0 || position + 1 >= entries.length) return null;
+    return entries[position + 1]?.id ?? null;
+  }
+
   private showVictory(): void {
     if (this.victoryShown) return;
     this.victoryShown = true;
     this.clearSelection();
-    const overlay = this.add.container(0, 0).setDepth(1000);
+    this.toast?.destroy(true);
+    this.toast = null;
+
+    const rating = this.state.rating;
+    const overlay = this.add.container(0, 0).setDepth(3000);
     const blocker = this.add.zone(0, 0, GAME_WIDTH, GAME_HEIGHT)
       .setOrigin(0)
       .setInteractive({ useHandCursor: true });
     overlay.add(blocker);
     const shade = this.add.graphics();
-    shade.fillStyle(0x000000, 0.72);
+    shade.fillStyle(0x000000, 0.74);
     shade.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
     overlay.add(shade);
 
+    const panelWidth = 720;
+    const panelHeight = 470;
+    const panelX = (GAME_WIDTH - panelWidth) / 2;
+    const panelY = (GAME_HEIGHT - panelHeight) / 2;
     const panel = this.add.graphics();
     panel.fillStyle(color(UI_COLORS.surfaceDark), 1);
-    panel.fillRoundedRect(GAME_WIDTH / 2 - 310, GAME_HEIGHT / 2 - 190, 620, 380, 16);
+    panel.fillRoundedRect(panelX, panelY, panelWidth, panelHeight, 18);
     panel.lineStyle(2, color(UI_COLORS.success), 1);
-    panel.strokeRoundedRect(GAME_WIDTH / 2 - 310, GAME_HEIGHT / 2 - 190, 620, 380, 16);
+    panel.strokeRoundedRect(panelX, panelY, panelWidth, panelHeight, 18);
     overlay.add(panel);
-    overlay.add(this.add.text(GAME_WIDTH / 2, 250, 'ПОБЕДА', {
+
+    overlay.add(this.add.text(GAME_WIDTH / 2, panelY + 30, 'УРОВЕНЬ ПРОЙДЕН', {
       fontFamily: FONT,
-      fontSize: '46px',
+      fontSize: '34px',
       fontStyle: 'bold',
       color: BRAND.pink,
-    }).setOrigin(0.5).setShadow(0, 0, BRAND.pink, 20, false, true));
-    overlay.add(this.add.text(GAME_WIDTH / 2, 310,
-      `${this.state.level.title} · ${this.state.level.nights} ночей`, {
+    }).setOrigin(0.5, 0).setShadow(0, 0, BRAND.pink, 18, false, true));
+    overlay.add(this.add.text(GAME_WIDTH / 2, panelY + 76,
+      `${this.state.level.number}. ${this.state.level.title}`, {
         fontFamily: FONT,
-        fontSize: '20px',
+        fontSize: '18px',
         color: UI_COLORS.ink,
-      }).setOrigin(0.5));
-    overlay.add(this.add.text(GAME_WIDTH / 2, 344,
-      `Действий: ${this.state.usedActions} из ${this.state.level.actions.total}`, {
+      }).setOrigin(0.5, 0));
+
+    const starConditions = [
+      { filled: rating.completed, caption: 'пройден' },
+      { filled: rating.completed && rating.starRevenue, caption: 'выручка' },
+      { filled: rating.completed && rating.starLoyalty, caption: 'лояльность' },
+    ];
+    starConditions.forEach((star, index) => {
+      const x = GAME_WIDTH / 2 + (index - 1) * 110;
+      overlay.add(this.add.text(x, panelY + 130, '★', {
         fontFamily: FONT,
-        fontSize: '16px',
+        fontSize: '56px',
+        color: star.filled ? BRAND.pink : UI_COLORS.line,
+      }).setOrigin(0.5, 0).setShadow(0, 0, BRAND.pink, star.filled ? 22 : 0, false, true));
+      overlay.add(this.add.text(x, panelY + 192, star.caption, {
+        fontFamily: FONT,
+        fontSize: '11px',
+        color: star.filled ? UI_COLORS.ink : UI_COLORS.inkMuted,
+      }).setOrigin(0.5, 0));
+    });
+
+    const rows: Array<{ label: string; value: string; ok: boolean }> = [
+      {
+        label: 'Выручка',
+        value: `${formatMoney(rating.revenue)} / ${formatMoney(rating.revenueTarget)} ₽`,
+        ok: rating.starRevenue,
+      },
+      {
+        label: 'Лояльность',
+        value: `${rating.loyalty} / ${rating.loyaltyMin}`,
+        ok: rating.starLoyalty,
+      },
+      {
+        label: 'Действия',
+        value: `${this.state.usedActions} из ${this.state.level.actions.total}`,
+        ok: true,
+      },
+      {
+        label: 'Отмены броней',
+        value: `${rating.cancelled}`,
+        ok: rating.cancelled === 0,
+      },
+      {
+        label: 'Переселения заехавших',
+        value: `${rating.relocations}`,
+        ok: rating.relocations === 0,
+      },
+    ];
+    rows.forEach((row, index) => {
+      const y = panelY + 218 + index * 26;
+      overlay.add(this.add.text(panelX + 150, y, row.label, {
+        fontFamily: FONT,
+        fontSize: '13px',
         color: UI_COLORS.inkMuted,
-      }).setOrigin(0.5));
-
-    this.state.goals().forEach((goal, index) => {
-      const y = 386 + index * 30;
-      const check = this.add.graphics();
-      check.lineStyle(2, color(UI_COLORS.success), 1);
-      check.lineBetween(420, y + 5, 426, y + 11);
-      check.lineBetween(426, y + 11, 438, y - 3);
-      overlay.add(check);
-      overlay.add(this.add.text(450, y - 5, goal.title, {
-        fontFamily: FONT,
-        fontSize: '16px',
-        color: UI_COLORS.ink,
       }));
+      overlay.add(this.add.text(panelX + panelWidth - 150, y, row.value, {
+        fontFamily: FONT,
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: row.ok ? UI_COLORS.ink : UI_COLORS.danger,
+      }).setOrigin(1, 0));
     });
 
-    const again = createButton(this, {
-      x: GAME_WIDTH / 2 - 120,
-      y: 542,
-      width: 220,
-      height: 52,
-      label: 'Играть заново',
-      fillColor: UI_COLORS.success,
-      textColor: BRAND.text,
-      radius: 26,
-      onClick: () => this.restartLevel(),
-    });
-    overlay.add(again.container);
-    const title = createButton(this, {
-      x: GAME_WIDTH / 2 + 120,
-      y: 542,
-      width: 220,
-      height: 52,
-      label: 'На титул',
+    const nextId = this.nextLevelId();
+    const buttonY = panelY + panelHeight - 52;
+    // Кнопки живут отдельным слоем выше затемнения, иначе блокирующая зона перехватывает клик.
+    const buttons = this.add.container(0, 0).setDepth(3001);
+    this.victoryButtons = buttons;
+    if (nextId) {
+      buttons.add(createButton(this, {
+        x: GAME_WIDTH / 2 - 170,
+        y: buttonY,
+        width: 200,
+        height: 46,
+        label: 'Дальше',
+        fillColor: UI_COLORS.success,
+        textColor: BRAND.text,
+        fontSize: 15,
+        radius: 23,
+        onClick: () => {
+          this.scene.restart({ levelId: nextId });
+        },
+      }).container);
+    }
+    buttons.add(createButton(this, {
+      x: nextId ? GAME_WIDTH / 2 + 40 : GAME_WIDTH / 2 - 100,
+      y: buttonY,
+      width: 180,
+      height: 46,
+      label: 'Заново',
       fillColor: UI_COLORS.surfaceDark,
       borderColor: UI_COLORS.inkMuted,
       textColor: UI_COLORS.ink,
-      radius: 26,
-      onClick: () => this.scene.start('Title'),
-    });
-    overlay.add(title.container);
+      fontSize: 14,
+      radius: 23,
+      onClick: () => this.restartLevel(),
+    }).container);
+    buttons.add(createButton(this, {
+      x: nextId ? GAME_WIDTH / 2 + 190 : GAME_WIDTH / 2 + 100,
+      y: buttonY,
+      width: 160,
+      height: 46,
+      label: 'К уровням',
+      fillColor: UI_COLORS.surfaceDark,
+      borderColor: UI_COLORS.inkMuted,
+      textColor: UI_COLORS.ink,
+      fontSize: 14,
+      radius: 23,
+      onClick: () => this.scene.start('LevelSelect'),
+    }).container);
+
     this.victoryOverlay = overlay;
   }
 
   private hideVictory(): void {
     this.victoryOverlay?.destroy(true);
     this.victoryOverlay = null;
+    this.victoryButtons?.destroy(true);
+    this.victoryButtons = null;
     this.victoryShown = false;
   }
 }

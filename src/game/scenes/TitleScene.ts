@@ -42,11 +42,11 @@ export class TitleScene extends Phaser.Scene {
       textColor: BRAND.text,
       fontSize: 20,
       radius: 32,
-      onClick: () => this.scene.start('Puzzle'),
+      onClick: () => this.scene.start('LevelSelect'),
     });
 
     this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 300, '8 комнат · 14 ночей · один уровень', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 300, '5 уровней · 8 комнат · 14 ночей', {
         fontFamily: 'Inter, Segoe UI, sans-serif',
         fontSize: '16px',
         color: UI_COLORS.inkMuted,

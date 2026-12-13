@@ -84,5 +84,12 @@ Run workflow → подтверждение `reports.itmeh.ru`.
 
 - [ ] `npm run typecheck` — чисто
 - [ ] `npm run build` — успешно
+- [ ] `npm run check:levels` — уровни сходятся с целями (эталонные решения)
+- [ ] `npm run preview -- --port 4173` + `npm run check:play` — сценарии в headless Chrome
 - [ ] `npm run dev` — экран этапа открывается
 - [ ] `status.md` обновлён, коммит в демо-ветку
+
+`check:play` и `check:browser` запускают headless Chrome и ходят на `http://localhost:4173`,
+поэтому сначала поднимаем `npm run preview`. `check:levels` собирает `tools/level-check.ts`
+через Vite SSR в `.tmp/` (папка в `.gitignore`). Для отладки конкретного уровня в браузере —
+`http://localhost:4173/?level=l04`; в консоли доступен `window.__NV_GAME__`.
