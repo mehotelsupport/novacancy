@@ -19,7 +19,7 @@ export class TitleScene extends Phaser.Scene {
 
     this.add
       .image(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60, ASSET_KEYS.wordmark)
-      .setDisplaySize(620, 358)
+      .setDisplaySize(560, 324)
       .setAlpha(0.95);
 
     this.add
@@ -52,7 +52,7 @@ export class TitleScene extends Phaser.Scene {
 
   /** Тонкая сетка «комнаты × ночи» — визуальный якорь, игровой логики тут нет. */
   private drawChessboardBackdrop(): void {
-    const cell = 46;
+    const cell = 54;
     const width = NIGHTS * cell;
     const height = ROOMS * cell;
     const x0 = (GAME_WIDTH - width) / 2;

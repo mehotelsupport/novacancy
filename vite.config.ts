@@ -12,5 +12,7 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     assetsInlineLimit: 0,
+    // Phaser целиком весит ~1.2 МБ (320 КБ gzip) — предупреждение о размере чанка не нужно.
+    chunkSizeWarningLimit: 1500,
   },
 });
