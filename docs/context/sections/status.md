@@ -68,6 +68,12 @@ https://game.itmeh.ru/?test=1&who=P0 → l01 → панель «ТЕСТ» → �
 `npm test` 56/56; `check:levels` 12/12; `check:play` 74/74; `check:pwa` 27/27; `check:test` 40/40,
 ошибок консоли 0. `check:test` локально снял `docs/context/screens/f5-test-panel.png`.
 
+**На демо:** push в `demo` (коммит `763e940`), workflow «deploy» успешен. Проверены
+https://game.itmeh.ru/ (200), `/manifest.webmanifest`, `/sw.js`, `/levels/index.json` (200),
+`reports.itmeh.ru/healthz` (200). Против демо прогнаны `check:test` (40/40, включая офлайн-открытие
+`?test=1`) и `NV_PWA_BASE=https://game.itmeh.ru node tools/pwa-check.mjs` (27/27); обычная ссылка без
+`?test=1` не показывает панель, l04/l07 закрыты.
+
 **Как провести тест (Антону)**
 
 1. Прочитать `docs/context/test-plan.md`; на время теста не деплоить (автообновление PWA может
