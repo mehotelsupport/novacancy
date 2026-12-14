@@ -45,7 +45,10 @@ git push origin demo     # дальше всё делает GitHub Actions «dep
 
 Кэш: `assets/*` (в имени хэш) — год с `immutable`; `index.html`, `sw.js`, манифест — `no-cache`;
 `levels/*.json` — 5 минут (имя без хэша, правки уровней подхватываются без переименования);
-`icons/*` — сутки. Сжатие — Caddy (`encode zstd gzip`), в nginx gzip выключен.
+`icons/*` — сутки. Типы: манифест — `application/manifest+json` (иначе Chrome ругается,
+по умолчанию nginx отдаёт `octet-stream`), `sw.js` — `application/javascript`. Сжатие — Caddy
+(`encode zstd gzip`), в nginx gzip выключен. Workflow «deploy» после выкатки проверяет 200
+у `/`, основного JS-ассета, `/manifest.webmanifest` и `/sw.js`.
 
 ## PWA: установка на домашний экран и офлайн (Ф4)
 

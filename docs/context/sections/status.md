@@ -56,9 +56,11 @@
 - **Инструменты:** `check:play` вырос до 74 проверок (+8: флаг отладки, звук, тап по номеру
   комнаты, геометрия «тост/легенда»); новый `check:pwa` (27); `check:play` и `check:browser`
   перед прогоном снимают service worker и его кэш — иначе проверка гоняет старую сборку.
-- **Сервер:** `deploy/nginx.conf` — `/icons/` кэшируется на сутки, `sw.js` и манифест `no-cache`
-  (были и раньше), `levels/*.json` — 5 минут; свежесть уровней в PWA держит ревизия Workbox
-  (`?__WB_REVISION__=хэш`), а не заголовок.
+- **Сервер:** `deploy/nginx.conf` — `/icons/` кэшируется на сутки и отдаёт 404 вместо
+  `index.html` для несуществующего файла; `manifest.webmanifest` — `application/manifest+json`
+  (по умолчанию nginx отдавал `octet-stream`), `sw.js` — `application/javascript`, оба `no-cache`;
+  `levels/*.json` — 5 минут, свежесть в PWA держит ревизия Workbox (`?__WB_REVISION__=хэш`).
+  Workflow «deploy» после выкатки дополнительно проверяет `/manifest.webmanifest` и `/sw.js` (200).
 - **Скриншоты:** `f3-l01..l12.png`, `f3-levels.png`, `f3-daily.png`, `f3-reset.png`,
   `f3-*-win.png`, `f3-l04-bed.png`, `f3-l08-split.png`, `f3-l10-cancel.png` пересняты с новым UI;
   новый `f4-offline-win.png` — победа в самолётном режиме.
@@ -95,7 +97,9 @@ npm.cmd run check:browser     # 12 скриншотов
 **Проверено в этом чате:** `typecheck` чистый; `build` — 30 записей precache; `npm test` 56/56;
 `check:levels` 12/12; `check:play` 74/74 (0 ошибок консоли); `check:pwa` 27/27 (0 ошибок);
 `check:browser` 12 скриншотов. После push в `demo` проверены `https://game.itmeh.ru` (200),
-`/manifest.webmanifest`, `/sw.js` и 12 JSON уровней.
+`/manifest.webmanifest` (200, `application/manifest+json`), `/sw.js` (200, `application/javascript`,
+`no-cache`, 12 уровней в precache), `/icons/*` (200), все 12 `/levels/level-NN.json` (200),
+`reports.itmeh.ru/healthz` (200 — отчёты не задеты).
 
 **Что дальше:** Ф5 «Тест» — 5–10 человек, сценарий без объяснений, 3 уровня, «где бросил».
 
