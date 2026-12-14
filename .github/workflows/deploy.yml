@@ -101,6 +101,11 @@ jobs:
               acode=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$SITE/assets/$asset" || true)
               [ -n "$asset" ] && [ "$acode" = 200 ] || { echo "::error title=Деплой::основной JS-файл ($asset) не отдаётся: $acode"; exit 1; }
               echo "::notice title=Сборка::/assets/$asset отдаётся"
+              mcode=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$SITE/manifest.webmanifest" || true)
+              scode=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$SITE/sw.js" || true)
+              [ "$mcode" = 200 ] && [ "$scode" = 200 ] \
+                || { echo "::error title=Деплой::PWA-файлы не отдаются (manifest=$mcode, sw=$scode)"; exit 1; }
+              echo "::notice title=PWA::манифест ($mcode) и service worker ($scode) отдаются"
               exit 0
             fi
             sleep 5
