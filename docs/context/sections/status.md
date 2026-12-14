@@ -99,7 +99,9 @@ npm.cmd run check:browser     # 12 скриншотов
 `check:browser` 12 скриншотов. После push в `demo` проверены `https://game.itmeh.ru` (200),
 `/manifest.webmanifest` (200, `application/manifest+json`), `/sw.js` (200, `application/javascript`,
 `no-cache`, 12 уровней в precache), `/icons/*` (200), все 12 `/levels/level-NN.json` (200),
-`reports.itmeh.ru/healthz` (200 — отчёты не задеты).
+`reports.itmeh.ru/healthz` (200 — отчёты не задеты). Офлайн-сценарий прогнан и против самого
+демо: `$env:NV_PWA_BASE='https://game.itmeh.ru'; node tools/pwa-check.mjs` — 27/27, включая
+проход уровня 01 в самолётном режиме.
 
 **Что дальше:** Ф5 «Тест» — 5–10 человек, сценарий без объяснений, 3 уровня, «где бросил».
 

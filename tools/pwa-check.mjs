@@ -20,7 +20,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const CHROME = 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe';
 const PORT = 9335;
 const PROFILE = `${process.env.TEMP}\\nv-pwa-profile-${process.pid}`;
-const BASE = 'http://localhost:4173';
+// По умолчанию — локальный preview; демо-стенд проверяем так:
+//   $env:NV_PWA_BASE='https://game.itmeh.ru'; node tools/pwa-check.mjs
+const BASE = process.env.NV_PWA_BASE ?? 'http://localhost:4173';
 const NIGHT_WIDTH = 56;
 const SHOTS = fileURLToPath(new URL('../docs/context/screens/', import.meta.url));
 
