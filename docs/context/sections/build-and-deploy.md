@@ -44,8 +44,42 @@ git push origin demo     # дальше всё делает GitHub Actions «dep
 | Файлы сервиса | `deploy/docker-compose.yml`, `deploy/nginx.conf` |
 
 Кэш: `assets/*` (в имени хэш) — год с `immutable`; `index.html`, `sw.js`, манифест — `no-cache`;
-`levels/*.json` — 5 минут (имя без хэша, правки уровней подхватываются без переименования).
-Сжатие — Caddy (`encode zstd gzip`), в nginx gzip выключен.
+`levels/*.json` — 5 минут (имя без хэша, правки уровней подхватываются без переименования);
+`icons/*` — сутки. Сжатие — Caddy (`encode zstd gzip`), в nginx gzip выключен.
+
+## PWA: установка на домашний экран и офлайн (Ф4)
+
+`npm run build` вместе с `dist/` собирает `sw.js`, `workbox-*.js` и `manifest.webmanifest`
+(`vite-plugin-pwa`, режим `generateSW`). Service worker кэширует игру целиком: документ, бандл,
+стили, вордмарк, иконки и все 12 JSON уровней — после первого открытия игра работает без сети.
+
+**Android (Chrome):**
+
+1. Открыть https://game.itmeh.ru в Chrome (обычная вкладка, не инкогнито).
+2. Меню ⋮ → **«Установить приложение»** (в старых Chrome — «Добавить на главный экран»).
+3. Подтвердить «Установить». На домашнем экране появляется иконка NV; запуск — отдельным окном
+   без адресной строки, landscape, фон `#1B1B24`.
+
+**iOS (Safari):**
+
+1. Открыть https://game.itmeh.ru **в Safari** (Chrome и Firefox на iOS не умеют ставить PWA).
+2. Кнопка «Поделиться» (квадрат со стрелкой вверх) → **«На экран «Домой»»** → «Добавить».
+3. Запуск с иконки — отдельным окном, без адресной строки. Safari не читает
+   `orientation: landscape`, поэтому поворот экрана не блокируется — это ограничение iOS.
+
+**Офлайн-проверка руками:** открыть игру один раз (чтобы SW скачал precache) → включить
+самолётный режим → запустить с домашнего экрана → титул → любой уровень. Проверка без телефона:
+`npm run preview -- --port 4173` в одном окне и `npm run check:pwa` в другом — он и эмулирует
+офлайн, и проходит уровень 01.
+
+**Обновления.** `registerType: 'autoUpdate'`: новый SW встаёт сразу, страница перезагружается
+один раз. После деплоя достаточно открыть игру — старая сборка не залипает. Если игра всё же
+выглядит старой: закрыть и открыть заново (или в Chrome → «Обновить»), ручная чистка кэша
+не нужна. Незаписанный ход при таком обновлении теряется — прогресс сохраняется только после
+победы (задача в `status.md`).
+
+**Отладочные входы.** `?level=lNN` и `window.__NV_GAME__` в прод-сборке работают только
+с `?debug=1` (в `npm run dev` — всегда): https://game.itmeh.ru/?debug=1&level=l07.
 
 Если домен не открывается:
 
@@ -83,13 +117,21 @@ Run workflow → подтверждение `reports.itmeh.ru`.
 ## Проверки перед сдачей этапа
 
 - [ ] `npm run typecheck` — чисто
-- [ ] `npm run build` — успешно
+- [ ] `npm run build` — успешно (в конце печатает precache и `sw.js`)
 - [ ] `npm run check:levels` — уровни сходятся с целями (эталонные решения)
 - [ ] `npm run preview -- --port 4173` + `npm run check:play` — сценарии в headless Chrome
+- [ ] `npm run check:pwa` — манифест, service worker, 12 уровней в кэше, офлайн-проход
 - [ ] `npm run dev` — экран этапа открывается
 - [ ] `status.md` обновлён, коммит в демо-ветку
 
-`check:play` и `check:browser` запускают headless Chrome и ходят на `http://localhost:4173`,
-поэтому сначала поднимаем `npm run preview`. `check:levels` собирает `tools/level-check.ts`
-через Vite SSR в `.tmp/` (папка в `.gitignore`). Для отладки конкретного уровня в браузере —
-`http://localhost:4173/?level=l04`; в консоли доступен `window.__NV_GAME__`.
+`check:play`, `check:pwa` и `check:browser` запускают headless Chrome и ходят на
+`http://localhost:4173`, поэтому сначала поднимаем `npm run preview`. `check:play` и
+`check:browser` перед прогоном удаляют service worker и его кэш: иначе браузер отдаёт сборку,
+закэшированную прошлым прогоном, и проверка врёт. `check:pwa`, наоборот, работает с кэшем —
+он для того и нужен.
+
+`check:levels` собирает `tools/level-check.ts` через Vite SSR в `.tmp/` (папка в `.gitignore`).
+Иконки пересобираются из `assets/brand/icon-nv.png` скриптом `python tools/make-icons.py`
+(нужен Pillow; готовые PNG коммитятся, в сборке скрипт не участвует). Для отладки конкретного
+уровня в браузере — `http://localhost:4173/?debug=1&level=l04`; в консоли доступен
+`window.__NV_GAME__`.

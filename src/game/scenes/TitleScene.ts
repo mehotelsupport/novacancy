@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BRAND, UI_COLORS } from '../brand';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { createButton } from '../ui/createButton';
+import { createSoundToggle } from '../ui/soundToggle';
 import { ASSET_KEYS } from './BootScene';
 
 /** 8 комнат × 14 ночей — формат MVP. Здесь только декоративная подложка будущей шахматки. */
@@ -53,6 +54,18 @@ export class TitleScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setAlpha(0.8);
+
+    createSoundToggle(this, GAME_WIDTH - 100, 30);
+
+    // Напоминание, что офлайн-режим теперь штатный: игра ставится на домашний экран.
+    this.add
+      .text(GAME_WIDTH - 100, 52, 'ставится на домашний экран · играет офлайн', {
+        fontFamily: 'Inter, Segoe UI, sans-serif',
+        fontSize: '10px',
+        color: UI_COLORS.inkMuted,
+      })
+      .setOrigin(0.5)
+      .setAlpha(0.6);
   }
 
   /** Тонкая сетка «комнаты × ночи» — визуальный якорь, игровой логики тут нет. */

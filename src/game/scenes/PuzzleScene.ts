@@ -9,7 +9,9 @@ import { PuzzleState } from '../puzzle/PuzzleState';
 import type { BookingState, CancelledBooking } from '../puzzle/PuzzleState';
 import { generateDailyPuzzle, isDateKey } from '../daily';
 import { Progress } from '../progress';
+import { playSound } from '../sound';
 import { createButton } from '../ui/createButton';
+import { createSoundToggle } from '../ui/soundToggle';
 
 const FONT = 'Inter, Segoe UI, sans-serif';
 
@@ -27,9 +29,12 @@ const ROW_HEIGHT = 66;
 const GRID_BOTTOM = 688;
 const GOALS_X = 964;
 const GOALS_WIDTH = 296;
-const ACTION_Y = 744;
+const ACTION_Y = 748;
 const ACTION_HEIGHT = 48;
-const LEGEND_Y = 700;
+// Полоса между сеткой (688) и панелью действий: легенда сверху, тост снизу.
+// Раньше тост висел на y=710 и накрывал легенду — теперь у каждого своя строка.
+const LEGEND_Y = 690;
+const TOAST_Y = 728;
 
 const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'] as const;
 const MONTHS = [
@@ -413,27 +418,92 @@ export class PuzzleScene extends Phaser.Scene {
 
   private createRowInput(level: Level): void {
     level.rooms.forEach((room, index) => {
-      const zone = this.add.zone(FIELD_LEFT, ROWS_TOP + index * ROW_HEIGHT, FIELD_WIDTH, ROW_HEIGHT)
+      const y = ROWS_TOP + index * ROW_HEIGHT;
+      const zone = this.add.zone(FIELD_LEFT, y, FIELD_WIDTH, ROW_HEIGHT)
         .setOrigin(0)
         .setDepth(5)
         .setInteractive({ useHandCursor: true });
-      zone.on('pointerdown', () => {
-        if (this.isAnimating || this.victoryShown) return;
-        if (this.mode?.kind === 'split') {
-          if (this.mode.night === null) {
-            this.showToast('Сначала выберите ночь переезда в баре брони', 'info');
-          } else {
-            this.trySplit(room.id, this.mode.night);
-          }
-          return;
-        }
-        if (this.mode?.kind === 'merge') {
-          this.showToast('Выберите вторую часть брони этого гостя', 'info');
-          return;
-        }
-        if (this.selectedId) this.tryMove(this.selectedId, room.id);
-      });
+      zone.on('pointerdown', () => this.onRowTap(room.id));
+
+      // Номер комнаты — отдельная зона. На трёх дорожках бар весит 15 px, пальцем в него
+      // не попасть; тап по номеру выбирает бронь этой комнаты по кругу.
+      const numberZone = this.add.zone(FIELD_LEFT, y, ROOM_COLUMN_WIDTH, ROW_HEIGHT)
+        .setOrigin(0)
+        .setDepth(6)
+        .setInteractive({ useHandCursor: true });
+      numberZone.on('pointerdown', () => this.onRowTap(room.id));
     });
+  }
+
+  /** Тап по строке комнаты: цель хода, цель сплита или выбор брони по номеру комнаты. */
+  private onRowTap(roomId: string): void {
+    if (this.isAnimating || this.victoryShown) return;
+    if (this.mode?.kind === 'split') {
+      if (this.mode.night === null) {
+        this.showToast('Сначала выберите ночь переезда в баре брони', 'info');
+      } else {
+        this.trySplit(roomId, this.mode.night);
+      }
+      return;
+    }
+    if (this.mode?.kind === 'merge') {
+      this.showToast('Выберите вторую часть брони этого гостя', 'info');
+      return;
+    }
+    if (this.selectedId) {
+      const selected = this.state.booking(this.selectedId);
+      const movableHere = this.state
+        .roomBookings(roomId)
+        .filter((booking) => booking.status !== 'checkedIn');
+      // Повторный тап по номеру комнаты с выбранной броней листает брони этой комнаты:
+      // так трёхдорожечная комната выбирается пальцем, без попадания в 15-пиксельный бар.
+      if (selected && selected.room === roomId && movableHere.length > 1) {
+        this.pickRoomBooking(roomId);
+        return;
+      }
+      this.tryMove(this.selectedId, roomId);
+      return;
+    }
+    this.pickRoomBooking(roomId);
+  }
+
+  /**
+   * Выбор брони тапом по номеру комнаты. Нужен для комнат с тремя дорожками:
+   * там бар 15 px, и попасть в него мышью/пальцем неудобно.
+   */
+  private pickRoomBooking(roomId: string): void {
+    const movable = this.state
+      .roomBookings(roomId)
+      .filter((booking) => booking.status !== 'checkedIn')
+      .sort((a, b) => a.from - b.from);
+    if (movable.length === 0) {
+      const hasFrozen = this.state.roomBookings(roomId).length > 0;
+      this.showToast(
+        hasFrozen ? 'В этой комнате только заехавшие брони — они заморожены' : 'В комнате нет броней',
+        'info',
+      );
+      return;
+    }
+    if (this.state.actionsLeft === 0) {
+      this.showToast('Действия закончились — отмените ход или начните заново', 'bad');
+      return;
+    }
+    const ids = movable.map((booking) => booking.id);
+    const current = this.selectedId ? ids.indexOf(this.selectedId) : -1;
+    const nextIndex = (current + 1) % ids.length;
+    const nextId = ids[nextIndex];
+    if (!nextId) return;
+    this.clearSelection();
+    this.selectedId = nextId;
+    playSound('select');
+    this.drawHighlights();
+    this.drawActionBar();
+    const booking = this.state.booking(nextId);
+    if (booking) {
+      const parts = [booking.guest, nightsText(booking.to - booking.from)];
+      if (movable.length > 1) parts.push(`${nextIndex + 1} из ${movable.length}`);
+      this.showToast(`${parts.join(' · ')} — выберите номер для переноса`, 'info');
+    }
   }
 
   private setupInput(): void {
@@ -825,6 +895,9 @@ export class PuzzleScene extends Phaser.Scene {
       },
     });
     layer.add(restart.container);
+
+    // Звук: переключатель в шапке, чтобы не уходить в меню ради «тише».
+    layer.add(createSoundToggle(this, 1195, 22, 150, 24));
   }
 
   private drawChip(
@@ -968,7 +1041,7 @@ export class PuzzleScene extends Phaser.Scene {
 
     if (!this.selectedId || !this.state.booking(this.selectedId)) {
       layer.add(this.add.text(FIELD_LEFT + 8, ACTION_Y + 16,
-        'Выберите бронь на поле: перенос, апгрейд, сплит, склейка или предоплата.', {
+        'Выберите бронь на баре или тапните номер комнаты: перенос, апгрейд, сплит, склейка, предоплата.', {
           fontFamily: FONT,
           fontSize: '12px',
           color: UI_COLORS.inkMuted,
@@ -1070,6 +1143,7 @@ export class PuzzleScene extends Phaser.Scene {
             this.showToast(result.reason ?? 'Предоплата недоступна', 'bad');
             return;
           }
+          playSound('move');
           this.afterAction();
         },
       });
@@ -1267,6 +1341,7 @@ export class PuzzleScene extends Phaser.Scene {
         this.showToast(result.reason ?? 'Склейка невозможна', 'bad');
         return;
       }
+      playSound('move');
       this.afterAction();
       return;
     }
@@ -1299,6 +1374,7 @@ export class PuzzleScene extends Phaser.Scene {
     if (this.selectedId !== bookingId) {
       this.clearSelection();
       this.selectedId = bookingId;
+      playSound('select');
       this.drawHighlights();
       this.drawActionBar();
     }
@@ -1406,16 +1482,25 @@ export class PuzzleScene extends Phaser.Scene {
     const targetY = ROWS_TOP + roomIndex * ROW_HEIGHT + (ROW_HEIGHT - view.height) / 2;
     this.isAnimating = true;
     this.clearSelection();
+    playSound('move');
+    // Перенос: бар уезжает на новое место и чуть «пружинит» в конце.
     this.tweens.add({
       targets: view.container,
       x: targetX,
       y: targetY,
-      duration: 180,
-      ease: 'Sine.easeInOut',
+      duration: 200,
+      ease: 'Cubic.easeOut',
       onComplete: () => {
         this.isAnimating = false;
         this.afterAction();
       },
+    });
+    this.tweens.add({
+      targets: view.container,
+      scaleX: { from: 1.06, to: 1 },
+      scaleY: { from: 0.96, to: 1 },
+      duration: 240,
+      ease: 'Back.easeOut',
     });
   }
 
@@ -1428,6 +1513,7 @@ export class PuzzleScene extends Phaser.Scene {
       return;
     }
     this.mode = null;
+    playSound('move');
     this.afterAction();
   }
 
@@ -1458,18 +1544,21 @@ export class PuzzleScene extends Phaser.Scene {
   // ── тосты и итог ────────────────────────────────────────────────────────
 
   private showToast(message: string, tone: 'good' | 'bad' | 'info' = 'info'): void {
+    if (tone === 'bad') playSound('error');
     this.toastTimer?.remove(false);
     this.toast?.destroy(true);
-    const toast = this.add.container(GAME_WIDTH / 2, LEGEND_Y + 10).setDepth(2000);
+    // Тост живёт в своей строке под легендой (TOAST_Y), а не поверх неё.
+    const toast = this.add.container(GAME_WIDTH / 2, TOAST_Y).setDepth(2000);
     const text = this.add.text(0, 0, message, {
       fontFamily: FONT,
       fontSize: '14px',
       color: UI_COLORS.ink,
       align: 'center',
-      wordWrap: { width: 860 },
+      // Ширина почти на весь экран: сообщения в одну строку и не растут вверх на легенду.
+      wordWrap: { width: 1180 },
     }).setOrigin(0.5);
-    const width = Math.max(240, Math.min(900, text.width + 44));
-    const height = Math.max(40, text.height + 18);
+    const width = Math.max(240, Math.min(1200, text.width + 44));
+    const height = Math.max(36, text.height + 16);
     const background = this.add.graphics();
     background.fillStyle(color(UI_COLORS.toast), 0.98);
     background.fillRoundedRect(-width / 2, -height / 2, width, height, height / 2);
@@ -1478,6 +1567,16 @@ export class PuzzleScene extends Phaser.Scene {
     background.strokeRoundedRect(-width / 2, -height / 2, width, height, height / 2);
     toast.add([background, text]);
     this.toast = toast;
+    // Появление снизу на 6 px — тост не «выскакивает», но и не задерживает ход.
+    toast.setAlpha(0);
+    toast.y = TOAST_Y + 6;
+    this.tweens.add({
+      targets: toast,
+      alpha: 1,
+      y: TOAST_Y,
+      duration: 130,
+      ease: 'Sine.easeOut',
+    });
     this.toastTimer = this.time.delayedCall(2100, () => {
       if (this.toast === toast) {
         toast.destroy(true);
@@ -1549,18 +1648,48 @@ export class PuzzleScene extends Phaser.Scene {
       { filled: rating.completed && rating.starRevenue, caption: 'выручка' },
       { filled: rating.completed && rating.starLoyalty, caption: 'лояльность' },
     ];
+    const starTexts: Phaser.GameObjects.Text[] = [];
     starConditions.forEach((star, index) => {
       const x = GAME_WIDTH / 2 + (index - 1) * 110;
-      overlay.add(this.add.text(x, panelY + 130, '★', {
+      const starText = this.add.text(x, panelY + 130, '★', {
         fontFamily: FONT,
         fontSize: '56px',
         color: star.filled ? BRAND.pink : UI_COLORS.line,
-      }).setOrigin(0.5, 0).setShadow(0, 0, BRAND.pink, star.filled ? 22 : 0, false, true));
+      }).setOrigin(0.5, 0).setShadow(0, 0, BRAND.pink, star.filled ? 22 : 0, false, true);
+      overlay.add(starText);
+      starTexts.push(starText);
       overlay.add(this.add.text(x, panelY + 192, star.caption, {
         fontFamily: FONT,
         fontSize: '11px',
         color: star.filled ? UI_COLORS.ink : UI_COLORS.inkMuted,
       }).setOrigin(0.5, 0));
+    });
+
+    // Анимация победы: панель выезжает снизу, звёзды по одной «вспыхивают».
+    overlay.setAlpha(0);
+    overlay.y = 14;
+    this.tweens.add({
+      targets: overlay,
+      alpha: 1,
+      y: 0,
+      duration: 220,
+      ease: 'Sine.easeOut',
+    });
+    playSound('win');
+    starConditions.forEach((star, index) => {
+      const starText = starTexts[index];
+      if (!starText) return;
+      starText.setScale(0);
+      this.tweens.add({
+        targets: starText,
+        scale: 1,
+        duration: 260,
+        delay: 140 + index * 130,
+        ease: 'Back.easeOut',
+      });
+      if (star.filled) {
+        this.time.delayedCall(140 + index * 130, () => playSound('star'));
+      }
     });
 
     const rows: Array<{ label: string; value: string; ok: boolean }> = [
@@ -1610,6 +1739,14 @@ export class PuzzleScene extends Phaser.Scene {
     // Кнопки живут отдельным слоем выше затемнения, иначе блокирующая зона перехватывает клик.
     const buttons = this.add.container(0, 0).setDepth(3001);
     this.victoryButtons = buttons;
+    buttons.setAlpha(0);
+    this.tweens.add({
+      targets: buttons,
+      alpha: 1,
+      duration: 200,
+      delay: 140,
+      ease: 'Sine.easeOut',
+    });
     if (nextId) {
       buttons.add(createButton(this, {
         x: GAME_WIDTH / 2 - 170,

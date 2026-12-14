@@ -13,18 +13,18 @@ const PROFILE = `${process.env.TEMP}\\nv-cdp-profile`;
 const SHOTS = fileURLToPath(new URL('../docs/context/screens/', import.meta.url));
 
 const defaults = [
-  ['http://localhost:4173/?level=l01', 'f3-l01.png'],
-  ['http://localhost:4173/?level=l02', 'f3-l02.png'],
-  ['http://localhost:4173/?level=l03', 'f3-l03.png'],
-  ['http://localhost:4173/?level=l04', 'f3-l04.png'],
-  ['http://localhost:4173/?level=l05', 'f3-l05.png'],
-  ['http://localhost:4173/?level=l06', 'f3-l06.png'],
-  ['http://localhost:4173/?level=l07', 'f3-l07.png'],
-  ['http://localhost:4173/?level=l08', 'f3-l08.png'],
-  ['http://localhost:4173/?level=l09', 'f3-l09.png'],
-  ['http://localhost:4173/?level=l10', 'f3-l10.png'],
-  ['http://localhost:4173/?level=l11', 'f3-l11.png'],
-  ['http://localhost:4173/?level=l12', 'f3-l12.png'],
+  ['http://localhost:4173/?debug=1&level=l01', 'f3-l01.png'],
+  ['http://localhost:4173/?debug=1&level=l02', 'f3-l02.png'],
+  ['http://localhost:4173/?debug=1&level=l03', 'f3-l03.png'],
+  ['http://localhost:4173/?debug=1&level=l04', 'f3-l04.png'],
+  ['http://localhost:4173/?debug=1&level=l05', 'f3-l05.png'],
+  ['http://localhost:4173/?debug=1&level=l06', 'f3-l06.png'],
+  ['http://localhost:4173/?debug=1&level=l07', 'f3-l07.png'],
+  ['http://localhost:4173/?debug=1&level=l08', 'f3-l08.png'],
+  ['http://localhost:4173/?debug=1&level=l09', 'f3-l09.png'],
+  ['http://localhost:4173/?debug=1&level=l10', 'f3-l10.png'],
+  ['http://localhost:4173/?debug=1&level=l11', 'f3-l11.png'],
+  ['http://localhost:4173/?debug=1&level=l12', 'f3-l12.png'],
 ];
 
 const targets = process.argv.length > 2
@@ -101,6 +101,24 @@ await send('Emulation.setDeviceMetricsOverride', {
 });
 
 mkdirSync(SHOTS, { recursive: true });
+
+// Скриншоты снимаем с текущей сборки: снимаем PWA-кэш, иначе браузер отдаст старую.
+await send('Page.navigate', { url: 'http://localhost:4173/?debug=1' });
+await sleep(800);
+await send('Runtime.evaluate', {
+  expression: `(async () => {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+    }
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+    return true;
+  })()`,
+  awaitPromise: true,
+});
+await send('Page.reload', { ignoreCache: true });
+await sleep(600);
 
 for (const [url, file] of targets) {
   events.length = 0;

@@ -4,7 +4,9 @@ import { GAME_WIDTH, GAME_HEIGHT } from '../config';
 import { todayKey } from '../daily';
 import type { LevelIndex } from '../level/types';
 import { Progress } from '../progress';
+import { playSound } from '../sound';
 import { createButton } from '../ui/createButton';
+import { createSoundToggle } from '../ui/soundToggle';
 
 const FONT = 'Inter, Segoe UI, sans-serif';
 
@@ -132,6 +134,8 @@ export class LevelSelectScene extends Phaser.Scene {
       onClick: () => this.scene.start('Title'),
     });
 
+    createSoundToggle(this, 470, 728, 180, 40);
+
     this.createResetButton();
   }
 
@@ -218,9 +222,11 @@ export class LevelSelectScene extends Phaser.Scene {
     }
     zone.on('pointerdown', () => {
       if (locked) {
+        playSound('error');
         this.showHint('Уровень откроется после победы в предыдущем');
         return;
       }
+      playSound('tap');
       this.scene.start('Puzzle', { levelId: entry.id });
     });
   }
@@ -276,6 +282,7 @@ export class LevelSelectScene extends Phaser.Scene {
     zone.on('pointerover', () => card.lineStyle(2, color(UI_COLORS.success), 1));
     zone.on('pointerout', () => card.lineStyle(1.5, color(stars > 0 ? UI_COLORS.success : UI_COLORS.line), 1));
     zone.on('pointerdown', () => {
+      playSound('tap');
       this.scene.start('Puzzle', { dailyDate: dateKey });
     });
   }
@@ -301,6 +308,7 @@ export class LevelSelectScene extends Phaser.Scene {
       if (!this.resetArmed) label.setColor(UI_COLORS.inkMuted);
     });
     label.on('pointerdown', () => {
+      playSound('tap');
       if (!this.resetArmed) {
         this.resetArmed = true;
         label.setText('Точно? Нажмите ещё раз').setColor(UI_COLORS.danger);

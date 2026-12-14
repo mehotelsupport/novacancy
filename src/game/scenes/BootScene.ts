@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BRAND } from '../brand';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { requestedLevel } from '../debug';
 import wordmarkUrl from '../../../assets/brand/wordmark-no-vacancy.png';
 
 export const ASSET_KEYS = {
@@ -31,10 +32,10 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    // ?level=l04 — быстрый вход в конкретный уровень для проверки и разработки.
-    const requested = new URLSearchParams(window.location.search).get('level');
-    if (requested && /^l\d{2}$/.test(requested)) {
-      this.scene.start('Puzzle', { levelId: requested });
+    // ?level=l04 — быстрый вход в уровень. В прод-сборке работает только с ?debug=1.
+    const level = requestedLevel();
+    if (level) {
+      this.scene.start('Puzzle', { levelId: level });
       return;
     }
     this.scene.start('Title');

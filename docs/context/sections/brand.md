@@ -79,15 +79,19 @@
 
 | Файл | Что это |
 | --- | --- |
-| `assets/brand/render/wordmark-no-vacancy.png` | вордмарк, основной (1800×1040) |
-| `assets/brand/render/wordmark-shah-i-mat.png` | вордмарк с русским слоганом |
-| `assets/brand/render/icon-nv.png` | иконка приложения 1024×1024 |
+| `assets/brand/wordmark-no-vacancy.png` | вордмарк, основной (1800×1040) |
+| `assets/brand/wordmark-shah-i-mat.png` | вордмарк с русским слоганом |
+| `assets/brand/icon-nv.png` | иконка приложения 1024×1024 — эталон для PWA |
 | `assets/brand/no-vacancy-wordmark.svg` | черновой вектор, требует перерисовки |
 | `assets/brand/shah-i-mat-wordmark.svg` | черновой вектор, требует перерисовки |
 | `assets/brand/no-vacancy-icon.svg` | черновой вектор, требует перерисовки |
-| `public/icon-1024.png` | копия иконки для favicon/метатегов |
+| `public/icons/icon-192/512/1024.png` | PWA-иконки `any` — из `icon-nv.png`, с рамкой |
+| `public/icons/maskable-192/512.png` | `maskable` — кроп без рамки, контент в безопасной зоне 80 % |
+| `public/icons/apple-touch-icon-180.png` | iOS «На экран «Домой»» |
 
 PNG — эталон внешнего вида, SVG — заготовка. **Логотипы заново не рисуем.**
+PWA-иконки не рисуются руками: `python tools/make-icons.py` режет их из `icon-nv.png`
+(нужен Pillow), результат коммитится в `public/icons/`.
 
 ## Правила
 

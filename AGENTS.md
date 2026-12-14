@@ -11,7 +11,8 @@ MVP: 8 комнат × 14 ночей, 3 категории, 12 уровней и
 Цель MVP — проверить, что пазл затягивает.
 
 Стек: **TypeScript + Phaser 3 (3.90) + Vite 8**. Уровни — отдельные JSON. Прогресс — локально.
-Дальше: PWA (Ф4), Capacitor в APK/IPA (Ф6, после теста).
+PWA (Ф4) — есть: ставится на домашний экран, играет офлайн, звук и анимации.
+Дальше: Capacitor в APK/IPA (Ф6, после теста).
 
 ## Команды
 
@@ -23,6 +24,7 @@ npm run preview   # посмотреть собранное в dist/
 npm run typecheck # только проверка типов
 npm run test      # vitest: уровни, формулы, прогресс, ежедневный пазл
 npm run check:levels # эталонные решения 12 уровней без браузера
+npm run check:pwa     # манифест, SW, офлайн-проход (нужен preview на 4173)
 ```
 
 Если под PowerShell `npm` блокируется политикой выполнения — запускай `npm.cmd run ...`.
@@ -56,11 +58,14 @@ git push origin demo   # → GitHub Actions «deploy»: сборка → зал�
 | `src/game/puzzle/` | чистая логика: ходы, сплит/склейка, предоплаты, выручка, лояльность, звёзды |
 | `src/game/progress.ts` | прогресс в `localStorage`: звёзды, разблокировка, сброс |
 | `src/game/daily.ts` | ежедневный пазл: детерминированная генерация от даты |
-| `src/game/ui/` | общие UI-элементы (кнопка) |
+| `src/game/sound.ts` | звук на WebAudio (без файлов) и настройка «звук вкл/выкл» |
+| `src/game/debug.ts` | `?level=lNN` и `window.__NV_GAME__` — в проде только под `?debug=1` |
+| `src/game/ui/` | общие UI-элементы (кнопка, переключатель звука) |
 | `src/game/format.ts` | форматирование денег и ночей для HUD |
 | `public/levels/` | JSON уровней: `level-01..12.json` + манифест `index.json` |
+| `public/icons/` | PWA-иконки из `assets/brand/icon-nv.png` (`tools/make-icons.py`) |
 | `tests/` | vitest: уровни, формулы, прогресс, ежедневный пазл |
-| `tools/` | проверки без ручного клика: `level-check.ts`, `browser-check.mjs`, `play-check.mjs`, `reference-plans.ts` |
+| `tools/` | проверки без ручного клика: `level-check.ts`, `browser-check.mjs`, `play-check.mjs`, `pwa-check.mjs`, `reference-plans.ts` |
 | `assets/brand/` | логотипы и иконка, эталонные PNG + черновые SVG |
 | `docs/context/sections/` | roadmap, status, decisions, brand, game-rules |
 | `deploy/` | `docker-compose.yml` и `nginx.conf` демо-стенда, копируются на сервер |

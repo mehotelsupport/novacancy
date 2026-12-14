@@ -11,6 +11,8 @@ const CHROME = 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe
 const PORT = 9334;
 const PROFILE = `${process.env.TEMP}\\nv-play-profile`;
 const BASE = 'http://localhost:4173';
+// Прод-сборка прячет отладочные входы за ?debug=1 (см. src/game/debug.ts).
+const DEBUG = '?debug=1';
 const SHOTS = fileURLToPath(new URL('../docs/context/screens/', import.meta.url));
 const NIGHT_WIDTH = 56;
 
@@ -144,7 +146,7 @@ async function shot(name) {
 }
 
 async function openLevel(levelId) {
-  await send('Page.navigate', { url: `${BASE}/?level=${levelId}` });
+  await send('Page.navigate', { url: `${BASE}/${DEBUG}&level=${levelId}` });
   await sleep(600);
   await waitFor(
     "!!(window.__NV_GAME__ && window.__NV_GAME__.scene.getScene('Puzzle') && window.__NV_GAME__.scene.getScene('Puzzle')['state'])",
@@ -246,9 +248,24 @@ function check(name, condition, detail = '') {
 }
 
 // Чистый профиль: прогресс не должен протекать между прогонами проверки.
-await send('Page.navigate', { url: `${BASE}/` });
+// Заодно сносим service worker и его кэш: иначе проверка гоняет старую сборку
+// из-под PWA-кэша, а не свежий dist из preview.
+await send('Page.navigate', { url: `${BASE}/${DEBUG}` });
 await sleep(900);
-await evalPage('localStorage.clear()');
+await evalPage(`(async () => {
+  if ('serviceWorker' in navigator) {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+  }
+  if (typeof caches !== 'undefined') {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+  }
+  localStorage.clear();
+  return true;
+})()`);
+await send('Page.reload', { ignoreCache: true });
+await sleep(900);
 
 // ── L04: кровать блокирует перенос ───────────────────────────────────────
 console.log('\nL04 «Две кровати»');
@@ -288,6 +305,7 @@ check('уровень пройден', st.victory === true && st.rating.complete
 check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('выручка 316 100', st.rating.revenue === 316100, `${st.rating.revenue}`);
 check('лояльность 100', st.rating.loyalty === 100, `${st.rating.loyalty}`);
+await sleep(700);
 await shot('f3-l04-win.png');
 await clickLayerButton('victoryButtons', 'Дальше');
 await sleep(700);
@@ -323,6 +341,7 @@ check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('выручка 325 700', st.rating.revenue === 325700, `${st.rating.revenue}`);
 check('лояльность 95', st.rating.loyalty === 95, `${st.rating.loyalty}`);
 check('отмен нет', st.cancelled === 0);
+await sleep(700);
 await shot('f3-l10-win.png');
 
 // ── L08: сплит, склейка, стык ───────────────────────────────────────────
@@ -367,6 +386,7 @@ check('склейка стоила действие', st.used === 5, `${st.used}
 check('уровень пройден', st.victory === true);
 check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('лояльность 90', st.rating.loyalty === 90, `${st.rating.loyalty}`);
+await sleep(700);
 await shot('f3-l08-win.png');
 
 // ── L01: старый уровень не сломан ───────────────────────────────────────
@@ -382,6 +402,7 @@ st = await state();
 check('уровень пройден за 4 действия', st.victory === true && st.used === 4, `used ${st.used}`);
 check('3 звезды', st.rating.stars === 3, `${st.rating.stars}`);
 check('выручка 378 200', st.rating.revenue === 378200, `${st.rating.revenue}`);
+await sleep(700);
 await shot('f3-l01-win.png');
 
 // ── Ф3: прогресс, звёзды, замки, пазл дня ───────────────────────────────
@@ -390,7 +411,7 @@ const storedRaw = await evalPage('localStorage.getItem("nv.progress.v1")');
 const stored = storedRaw ? JSON.parse(storedRaw) : null;
 check('после победы звёзды l01 записаны в localStorage', stored?.stars?.l01 === 3, storedRaw ?? 'записи нет');
 
-await send('Page.navigate', { url: `${BASE}/` });
+await send('Page.navigate', { url: `${BASE}/${DEBUG}` });
 await sleep(900);
 await waitFor("window.__NV_GAME__ && window.__NV_GAME__.scene.isActive('Title')", 'титульный экран после перезагрузки');
 await click(640, 650);
@@ -468,7 +489,7 @@ await shot('f3-l10-cancel.png');
 
 // ── титул → выбор уровня → карточка ────────────────────────────────────
 console.log('\nВыбор уровня');
-await send('Page.navigate', { url: `${BASE}/` });
+await send('Page.navigate', { url: `${BASE}/${DEBUG}` });
 await sleep(900);
 await waitFor("window.__NV_GAME__ && window.__NV_GAME__.scene.isActive('Title')", 'титульный экран');
 await click(640, 650);
@@ -482,6 +503,68 @@ if (firstCard) await click(firstCard.x, firstCard.y);
 await waitFor("window.__NV_GAME__.scene.isActive('Puzzle')", 'первый уровень из карточки');
 st = await state();
 check('карточка запускает уровень l01', st.rating.revenue === 362200, `${st.rating.revenue}`);
+
+// ── Ф4: отладка под флагом, звук, тост и выбор по номеру комнаты ─────────
+console.log('\nФ4: оболочка');
+// Прод-сборка без ?debug=1 не должна давать отладочных входов.
+await send('Network.enable');
+await send('Page.navigate', { url: `${BASE}/?level=l04` });
+await sleep(1400);
+const prodHook = await evalPage('typeof window.__NV_GAME__');
+const prodLevelRequests = await evalPage(`performance.getEntriesByType('resource')
+  .map((entry) => entry.name)
+  .filter((name) => name.includes('level-04'))`);
+check('без ?debug=1 нет window.__NV_GAME__', prodHook === 'undefined', prodHook);
+check(
+  'без ?debug=1 ссылка ?level не грузит уровень',
+  Array.isArray(prodLevelRequests) && prodLevelRequests.length === 0,
+  JSON.stringify(prodLevelRequests),
+);
+
+await openLevel('l01');
+st = await state();
+const hasSoundToggle = await evalScene(`s['hudLayer'].list.some(
+  (child) => Array.isArray(child.list) && child.list.some((o) => o.type === 'Text' && o.text.includes('ЗВУК')),
+)`);
+check('в шапке уровня есть переключатель звука', hasSoundToggle === true);
+
+const soundBefore = await evalPage('localStorage.getItem("nv.sound.v1")');
+await click(1195, 22);
+await sleep(400);
+const soundAfter = await evalPage('localStorage.getItem("nv.sound.v1")');
+check('звук переключается и запоминается', soundAfter === 'off', `${soundBefore} → ${soundAfter}`);
+await click(1195, 22);
+await sleep(400);
+check('звук включается обратно', await evalPage('localStorage.getItem("nv.sound.v1")') === 'on');
+
+// Комната 203 в l01 — три брони на трёх дорожках, бар 15 px: выбираем тапом по номеру.
+const roomIndex = await evalScene("s['state'].level.rooms.findIndex((r) => r.id === '203')");
+await click(80, 160 + roomIndex * 66 + 33);
+st = await state();
+const firstPick = st.selected;
+const firstPickRoom = st.bookings.find((b) => b.id === firstPick)?.room;
+check('тап по номеру комнаты выбирает бронь в ней', Boolean(firstPick) && firstPickRoom === '203', `${firstPick} в ${firstPickRoom}`);
+await click(80, 160 + roomIndex * 66 + 33);
+st = await state();
+check('повторный тап выбирает следующую бронь комнаты', Boolean(st.selected) && st.selected !== firstPick, `${firstPick} → ${st.selected}`);
+
+const toastGeom = await evalScene(`(() => {
+  const toast = s['toast'];
+  if (!toast) return null;
+  const text = toast.list.find((o) => o.type === 'Text');
+  if (!text) return null;
+  // Высоту «таблетки» считаем как в showToast: max(36, высота текста + 16).
+  const height = Math.max(36, text.height + 16);
+  const legend = s['staticLayer'].list
+    .filter((o) => o.type === 'Text' && o.y >= 680 && o.y <= 715)
+    .map((o) => ({ top: o.y, bottom: o.y + o.height }));
+  return {
+    toastTop: toast.y - height / 2,
+    toastBottom: toast.y + height / 2,
+    legendBottom: legend.length ? Math.max(...legend.map((l) => l.bottom)) : 0,
+  };
+})()`);
+check('тост не перекрывает легенду', Boolean(toastGeom) && toastGeom.toastTop >= toastGeom.legendBottom, JSON.stringify(toastGeom));
 
 console.log(`\n${checks.join('\n')}`);
 console.log(`\nОшибок консоли: ${consoleProblems.length}`);

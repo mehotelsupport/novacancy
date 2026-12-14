@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { playSound } from '../sound';
 
 export interface ButtonOptions {
   x: number;
@@ -54,6 +55,18 @@ export function createButton(scene: Phaser.Scene, options: ButtonOptions): Butto
       container.disableInteractive();
     }
   };
+  // Лёгкое нажатие: короткий звук и «продавливание» кнопки. Не блокирует onClick.
+  container.on('pointerdown', () => {
+    playSound('tap');
+    scene.tweens.add({
+      targets: container,
+      scaleX: 0.96,
+      scaleY: 0.96,
+      duration: 70,
+      yoyo: true,
+      ease: 'Sine.easeOut',
+    });
+  });
   container.on('pointerdown', onClick);
   setEnabled(true);
   return { container, setEnabled };
