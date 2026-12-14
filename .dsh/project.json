@@ -41,6 +41,11 @@
       "path": "docs/context/sections/build-and-deploy.md",
       "description": "сборка, запуск, деплой демо и объяснение PWA/Capacitor/APK",
       "tag": "docs"
+    },
+    {
+      "path": "docs/context/test-plan.md",
+      "description": "сценарий пользовательского теста Ф5: 3 уровня, лист наблюдения, вопросы после, выгрузка JSON",
+      "tag": "docs"
     }
   ]
 }

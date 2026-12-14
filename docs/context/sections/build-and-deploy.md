@@ -88,6 +88,12 @@ $env:NV_PWA_BASE='https://game.itmeh.ru'; node tools/pwa-check.mjs
 **Отладочные входы.** `?level=lNN` и `window.__NV_GAME__` в прод-сборке работают только
 с `?debug=1` (в `npm run dev` — всегда): https://game.itmeh.ru/?debug=1&level=l07.
 
+**Режим теста Ф5.** https://game.itmeh.ru/?test=1&who=P1 — последовательность l01 → l04 → l07,
+локальный лог и панель «ТЕСТ» с выгрузкой JSON; обычная ссылка и прогресс не меняются.
+Установленная PWA стартует с `/` и query-параметр не получает, поэтому замер проводят по
+ссылке в браузере (можно офлайн после первого открытия), а установку и офлайн — отдельно.
+Подробности — `docs/context/test-plan.md`.
+
 Если домен не открывается:
 
 ```bash
@@ -128,6 +134,7 @@ Run workflow → подтверждение `reports.itmeh.ru`.
 - [ ] `npm run check:levels` — уровни сходятся с целями (эталонные решения)
 - [ ] `npm run preview -- --port 4173` + `npm run check:play` — сценарии в headless Chrome
 - [ ] `npm run check:pwa` — манифест, service worker, 12 уровней в кэше, офлайн-проход
+- [ ] `npm run check:test` — режим `?test=1`: лог, JSON-экспорт, нет утечки разблокировки
 - [ ] `npm run dev` — экран этапа открывается
 - [ ] `status.md` обновлён, коммит в демо-ветку
 

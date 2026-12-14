@@ -10,6 +10,8 @@ import type { BookingState, CancelledBooking } from '../puzzle/PuzzleState';
 import { generateDailyPuzzle, isDateKey } from '../daily';
 import { Progress } from '../progress';
 import { playSound } from '../sound';
+import { TEST_MODE, isTestLevel } from '../testMode';
+import { testLog } from '../testLog';
 import { createButton } from '../ui/createButton';
 import { createSoundToggle } from '../ui/soundToggle';
 
@@ -164,6 +166,7 @@ export class PuzzleScene extends Phaser.Scene {
     }
 
     this.state = new PuzzleState(level);
+    if (TEST_MODE) this.startTestAttempt();
     this.victoryShown = false;
     this.isAnimating = false;
     this.victoryOverlay = null;
@@ -514,6 +517,9 @@ export class PuzzleScene extends Phaser.Scene {
   }
 
   private onShutdown(): void {
+    if (TEST_MODE && this.state) {
+      testLog.endCurrentAttempt('left', undefined, this.state.level.id);
+    }
     this.input.off('pointermove', this.onPointerMove, this);
     this.input.off('pointerup', this.onPointerUp, this);
     this.input.off('pointerdown', this.onGlobalPointerDown, this);
@@ -535,7 +541,10 @@ export class PuzzleScene extends Phaser.Scene {
     }
     if (event.code === 'KeyZ' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      if (!this.isAnimating && !this.victoryShown && this.state.undo()) this.refresh();
+      if (!this.isAnimating && !this.victoryShown && this.state.undo()) {
+        if (TEST_MODE) testLog.updateActions(this.state.level.id, this.state.usedActions);
+        this.refresh();
+      }
       return;
     }
     if (event.code === 'KeyR' && !event.ctrlKey && !event.metaKey && !this.isAnimating) {
@@ -580,6 +589,7 @@ export class PuzzleScene extends Phaser.Scene {
 
   private afterAction(): void {
     const event = this.state.lastEvent;
+    if (TEST_MODE) testLog.updateActions(this.state.level.id, this.state.usedActions);
     this.refresh();
     if (event && !this.victoryShown) this.showToast(event.message, event.tone);
   }
@@ -873,7 +883,10 @@ export class PuzzleScene extends Phaser.Scene {
       fontSize: 13,
       radius: 8,
       onClick: () => {
-        if (!this.isAnimating && !this.victoryShown && this.state.undo()) this.refresh();
+        if (!this.isAnimating && !this.victoryShown && this.state.undo()) {
+          if (TEST_MODE) testLog.updateActions(this.state.level.id, this.state.usedActions);
+          this.refresh();
+        }
       },
     });
     undoMove.setEnabled(this.state.canUndo() && !this.victoryShown);
@@ -1535,15 +1548,31 @@ export class PuzzleScene extends Phaser.Scene {
   }
 
   private restartLevel(): void {
+    if (TEST_MODE) testLog.endCurrentAttempt('restarted', undefined, this.state.level.id);
     this.state.restart();
     this.hideVictory();
     this.isAnimating = false;
     this.refresh();
+    if (TEST_MODE) this.startTestAttempt();
+  }
+
+  /** Режим теста Ф5: начало попытки на уровне из последовательности l01 → l04 → l07. */
+  private startTestAttempt(): void {
+    if (!TEST_MODE || !isTestLevel(this.state.level.id)) return;
+    testLog.startAttempt({
+      id: this.state.level.id,
+      number: this.state.level.number,
+      title: this.state.level.title,
+      actionsTotal: this.state.level.actions.total,
+    });
   }
 
   // ── тосты и итог ────────────────────────────────────────────────────────
 
   private showToast(message: string, tone: 'good' | 'bad' | 'info' = 'info'): void {
+    if (tone === 'bad' && TEST_MODE && this.state) {
+      testLog.recordError(this.state.level.id, message, this.state.usedActions);
+    }
     if (tone === 'bad') playSound('error');
     this.toastTimer?.remove(false);
     this.toast?.destroy(true);
@@ -1602,7 +1631,19 @@ export class PuzzleScene extends Phaser.Scene {
 
     const rating = this.state.rating;
     // Прогресс пишем только после победы: звёзды и разблокировка следующего уровня.
-    if (this.dailyDate) {
+    // В режиме теста Ф5 победы идут в отдельный лог и не открывают уровни обычному игроку.
+    if (TEST_MODE) {
+      if (isTestLevel(this.state.level.id)) {
+        testLog.endCurrentAttempt('won', {
+          stars: rating.stars,
+          revenue: rating.revenue,
+          loyalty: rating.loyalty,
+          completed: rating.completed,
+          actionsUsed: this.state.usedActions,
+          actionsTotal: this.state.level.actions.total,
+        }, this.state.level.id);
+      }
+    } else if (this.dailyDate) {
       this.progress.recordDaily(this.dailyDate, rating.stars);
     } else {
       this.progress.recordWin(this.state.level.id, rating.stars);
@@ -1734,7 +1775,9 @@ export class PuzzleScene extends Phaser.Scene {
       }).setOrigin(1, 0));
     });
 
-    const nextId = this.nextLevelId();
+    const nextId = TEST_MODE && isTestLevel(this.state.level.id)
+      ? testLog.nextAfterLevel(this.state.level.id)
+      : this.nextLevelId();
     const buttonY = panelY + panelHeight - 52;
     // Кнопки живут отдельным слоем выше затемнения, иначе блокирующая зона перехватывает клик.
     const buttons = this.add.container(0, 0).setDepth(3001);

@@ -20,6 +20,7 @@ npm install
 npm run dev
 npm run test      # 56 юнит-тестов: уровни, формулы, прогресс, пазл дня
 npm run check:pwa # манифест, service worker и офлайн-проход (нужен npm run preview)
+npm run check:test # режим ?test=1: лог, JSON-экспорт, нет утечки разблокировки (нужен preview)
 ```
 
 Открой `http://localhost:5173` — должен появиться титульный экран с вордмарком.
@@ -32,6 +33,8 @@ npm run check:pwa # манифест, service worker и офлайн-прохо�
 - `docs/context/sections/decisions.md` — принятые решения и их причины.
 - `docs/context/sections/brand.md` — палитра, логотипы, цвета статусов броней.
 - `docs/context/sections/game-rules.md` — правила пазла и предложенная схема JSON уровня.
+- `docs/context/test-plan.md` — сценарий пользовательского теста Ф5: 3 уровня, лист наблюдения,
+  вопросы после, выгрузка JSON через `?test=1`.
 
 ## Стек
 

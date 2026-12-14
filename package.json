@@ -14,7 +14,8 @@
     "check:levels": "vite build --ssr tools/level-check.ts --outDir .tmp --emptyOutDir && node .tmp/level-check.js",
     "check:browser": "node tools/browser-check.mjs",
     "check:play": "node tools/play-check.mjs",
-    "check:pwa": "node tools/pwa-check.mjs"
+    "check:pwa": "node tools/pwa-check.mjs",
+    "check:test": "node tools/test-check.mjs"
   },
   "dependencies": {
     "phaser": "^3.90.0"
